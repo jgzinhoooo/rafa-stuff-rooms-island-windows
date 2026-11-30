@@ -1,3 +1,9 @@
 .venv/
 __pycache__/
 *.pyc
+build/
+dist/
+package/
+*.spec
+*.zip
+*.sha256
