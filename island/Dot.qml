@@ -1,0 +1,702 @@
+import QtQuick
+import QtCore as Core
+import QtQuick.Controls
+import QtQuick.Layouts
+import org.kde.kirigami as K
+import "Scores.js" as Scores
+Item {
+ id:r
+ property var s: ({media:{}})
+ property var appLaunchers: [
+    {name:"Discord",command:"",arguments:"",icon:""},
+    {name:"YouTube Music",command:"",arguments:"",icon:""},
+    {name:"Steam",command:"",arguments:"",icon:""},
+    {name:"Arquivos",command:"",arguments:"",icon:""}
+ ]
+ Connections {
+    target:islandBridge
+    function onAppsChanged(items) {
+        if(items && items.length) r.appLaunchers=items.slice(0,4)
+    }
+ }
+ property real playhead:0
+ // Chromium can expose an indefinite duration as INT64_MAX microseconds.
+ readonly property bool liveMedia:media && (!(s.media.length>0) || !Number.isSafeInteger(Math.round(s.media.length*1000000)) ||
+    (s.media.position>=0 && s.media.position>s.media.length+2))
+ function stamp(value){let sec=Math.max(0,Math.floor(value||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
+ Timer{interval:1000;running:r.media&&!r.liveMedia&&r.s.media.playing===true&&r.s.media.position>=0;repeat:true;onTriggered:r.playhead=Math.min(r.s.media.length,r.playhead+1)}
+ property bool ready:false
+ property bool open:false
+ property bool manualTools:false
+ readonly property bool playerView: media && !manualTools
+ readonly property bool inmet:stormMessage.startsWith("INMET • ")
+ property bool discordCallAlerts:false
+ readonly property bool ringing:discordCallAlerts && !!incoming.call && !stormMessage
+ property string stormMessage:""
+ Timer{id:stormTimer;interval:22000;onTriggered:{if(r.open&&!over.hovered&&!r.spotlight&&!incoming.call){r.finishStorm=true;r.collapse();return}r.stormMessage="";if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.open=false}}
+ property string notice:""
+ property double since:0
+ property double now:Date.now()
+ readonly property bool media: !!s.media.service
+ readonly property string elapsed: {let t=Math.max(0,Math.floor((now-since)/1000));return Math.floor(t/60)+":"+String(t%60).padStart(2,"0")}
+ // Keep decoded badges alive across polling, card changes and the final whistle.
+ property var warmBadges:[]
+ function warmTeams(urls){
+    const recent=urls.filter((url,index)=>url && urls.indexOf(url)===index)
+    const next=recent.concat(warmBadges.filter(url=>!recent.includes(url))).slice(0,64)
+    if(next.join("|")!==warmBadges.join("|"))warmBadges=next
+ }
+ Repeater {
+    model:r.warmBadges
+    Image {required property string modelData;visible:false;asynchronous:true;cache:true
+        mipmap:true;source:modelData}
+ }
+ property var upcomingFinal:null
+ readonly property bool miniFinal:!!upcomingFinal && !open && !spotlight && !privacyOnly && !notice && !ringing && !stormMessage
+ readonly property int finalSeconds:upcomingFinal?Math.max(0,Math.ceil((Date.parse(upcomingFinal.date)-footballNow)/1000)):0
+ function countdownText(seconds){
+    const two=n=>String(n).padStart(2,"0")
+    return (seconds>=3600?Math.floor(seconds/3600)+":":"")+two(Math.floor(seconds/60)%60)+":"+two(seconds%60)
+ }
+ property bool pregameControls:false
+ readonly property bool controlsHeader:!!pregame && pregameControls && !stormMessage && !ringing
+ readonly property var pregame:spotlight?.pregame?spotlight:(!spotlight && open && !privacyOnly?upcomingFinal:null)
+ property var matches: []
+ property bool historyLoaded:false
+ property bool fetching:false
+ property int matchIndex: 0
+ property var spotlight:null
+ Timer {id:weatherQueue;interval:1000;repeat:true;onTriggered:{if(!r.queue.length)stop();else if(!r.spotlight&&!r.stormMessage&&!r.ringing){stop();r.nextMoment()}}}
+ property var queue:[]
+ property var rankings:[]
+ property int victoryPhase:0
+ readonly property bool celebrating: !!spotlight?.final && (!!spotlight.qualified || (!!spotlight.table && Number(spotlight.home.goals)!==Number(spotlight.away.goals)))
+ readonly property bool drawn: !!spotlight?.final && !!spotlight.table && !celebrating && spotlight.home.pen == null && spotlight.away.pen == null
+ property bool tableStage:false
+ readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && open ? matches[matchIndex % matches.length] : null)
+ property bool betweenCards:false
+ Timer { id:handoff; interval:200; onTriggered:r.betweenCards=false }
+ function nextMoment(){
+    miniWeather=false
+    if(spotlight?.final && queue.length){
+      betweenCards=true
+      handoff.restart()
+    }
+    if(!queue.length){if(open&&!ringing&&!stormMessage){finishMoment=true;collapse();return}spotlight=null;tableStage=false;r.open=r.ringing||!!r.stormMessage;return}
+    if(closePhase)interruptClose()
+    dismiss.stop();open=true;victoryPhase=0;spotlight=queue[0];queue=queue.slice(1);tableStage=false;rankings=[]
+    if(spotlight.qualified && !spotlight.demo) lookupBracket(spotlight)
+    if(spotlight.demo)rankings=spotlight.rows||[];
+    if(!spotlight.demo && spotlight.final && spotlight.table) {
+      const game=spotlight.id,req=new XMLHttpRequest()
+      req.open("GET","https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary?event="+encodeURIComponent(game))
+      req.onreadystatechange=function(){if(req.readyState!==4||!spotlight||spotlight.id!==game)return
+        try{const groups=JSON.parse(req.responseText).standings.groups
+          for(const g of groups){const entries=g.standings.entries
+            const target=Number(spotlight.away.goals)>Number(spotlight.home.goals)?spotlight.away:spotlight.home;const pos=entries.findIndex(e=>String(e.id)===String(target.id))
+            if(pos<0)continue
+            const start=Math.max(0,Math.min(pos-1,entries.length-4))
+            rankings=((celebrating||drawn)?entries:entries.slice(start,start+4)).map(e=>({id:e.id,name:e.team,logo:e.logo?.[0]?.href||"",rank:e.stats.find(t=>t.name==="rank")?.displayValue||"—",points:e.stats.find(t=>t.name==="points")?.displayValue||"—"}));warmTeams(rankings.map(row=>row.logo));break}
+        }catch(err){}}
+      req.send()
+    }
+    moment.interval=spotlight.review?6500:spotlight.pregame?12000:spotlight.weather?5500:spotlight.thermal?7000:spotlight.substitution?6000:spotlight.booking?5500:spotlight.goal?(spotlight.goal.player?6900:3500):(celebrating||drawn)?1800:spotlight.final?5500:6500;moment.restart()
+ }
+ property bool miniWeather:false
+ Timer{id:moment;onTriggered:{
+  if(spotlight?.weather && !queue.length && !ringing && !stormMessage){
+   if(!miniWeather){miniWeather=true;r.open=false;interval=4000;restart();return}
+   if(!over.hovered){finishMoment=true;collapse(true);return}
+  }
+  if(spotlight?.alertKey){
+   const saved=JSON.parse(history.snapshot)
+   saved.pending=(saved.pending||[]).filter(g=>g.alertKey!==spotlight.alertKey)
+   saveHistory(saved)
+   if(spotlight.goal)console.info("Gol exibido:",spotlight.goal.club,spotlight.goal.player,spotlight.goal.minute)
+  }
+  if(drawn){
+   if(victoryPhase<2 || (victoryPhase===2 && rankings.length)){
+    victoryPhase++; interval=[0,1750,750,6200][victoryPhase]; restart()
+   }else nextMoment()
+   return
+  }
+  if(celebrating){if(victoryPhase<3 || (victoryPhase===3&&(rankings.length||spotlight.qualified))){victoryPhase++;interval=[0,900,2800,1600,6200][victoryPhase];restart()}else nextMoment();return}if(spotlight?.final&&!tableStage&&rankings.length){tableStage=true;open=true;interval=7500;restart()}else nextMoment()}}
+
+ function lookupBracket(game){
+    const request=new XMLHttpRequest()
+    request.open("GET","https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/"+encodeURIComponent(game.qualified)+"/schedule?season="+encodeURIComponent(game.year))
+    request.onreadystatechange=function(){
+      if(request.readyState!==4 || spotlight?.id!==game.id || request.status!==200)return
+      try{
+        const events=JSON.parse(request.responseText).events
+        const current=events.find(e=>String(e.id)===String(game.id))
+        const next=events.find(e=>String(e.league?.id)===String(game.leagueId) && e.date>game.date && game.nextStage && Scores.roundName(e.seasonType?.name)===game.nextStage)
+        const opponent=next?.competitions?.[0]?.competitors?.find(t=>String(t.id)!==game.qualified)?.team
+        spotlight=Object.assign({},game,{cup:game.cup||current?.league?.name||"",opponentLogo:opponent?.logos?.[0]?.href||opponent?.logo||"",opponent:opponent?.shortDisplayName||opponent?.displayName||""})
+      }catch(error){}
+    }
+    request.send()
+ }
+ Core.Settings {
+    id:history
+    location:Core.StandardPaths.writableLocation(Core.StandardPaths.AppConfigLocation)+"/football.ini"
+    property string snapshot:"{}"
+ }
+ function saveHistory(snapshot){history.snapshot=JSON.stringify(snapshot);history.sync()}
+ Core.Settings {
+    id:playerPreferences
+    location:history.location
+    category:"Favorites"
+    property list<string> playerIds:[]
+ }
+ property bool loadingSubs:false
+ function pollSubstitutions(){
+    const game=matches[matchIndex % Math.max(1,matches.length)]
+    if(!game || loadingSubs)return
+    loadingSubs=true
+    const req=new XMLHttpRequest()
+    req.open("GET","https://site.api.espn.com/apis/site/v2/sports/soccer/all/summary?event="+encodeURIComponent(game.id))
+    req.onreadystatechange=function(){
+      if(req.readyState!==4)return
+      loadingSubs=false
+      if(req.status!==200 || !matches.some(m=>m.id===game.id))return
+      try{
+        const detail=JSON.parse(req.responseText)
+        const events=detail.keyEvents||[]
+        if(!Array.isArray(events))return
+        const saved=JSON.parse(history.snapshot)
+        const ledgers=saved.substitutions||{}
+        const seen=ledgers[game.id]||{}
+        const alerts=Scores.substitutionAlerts(game,events,Array.from(playerPreferences.playerIds),seen,!!ledgers[game.id])
+        if(Array.isArray(detail.commentary)){
+            const checked=seen.varInitialized===true
+            alerts.push(...Scores.cancelledGoals(game,detail.commentary,seen,checked))
+            alerts.push(...Scores.revisedCards(game,detail.commentary,seen,seen.cardReviewInitialized===true))
+            seen.cardReviewInitialized=true
+            seen.varInitialized=true
+        }
+        saved.substitutions=Object.assign(ledgers,{[game.id]:seen})
+        saved.pending=(saved.pending||[]).concat(alerts)
+        saveHistory(saved)
+        queue=queue.concat(alerts)
+        if(!spotlight && queue.length)nextMoment()
+      }catch(error){console.warn("Substituições:",String(error))}
+    }
+    req.send()
+ }
+ function reloadScores(){
+    if(fetching)return
+    fetching=true
+    const req=new XMLHttpRequest()
+    req.open("GET","https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?limit=1000")
+    req.onreadystatechange=function(){
+        if(req.readyState!==XMLHttpRequest.DONE)return
+        fetching=false
+        try {
+            const events=JSON.parse(req.responseText).events
+            const candidates=Scores.select(events)
+            const timestamp=Date.now()
+            const saved=JSON.parse(history.snapshot)
+            const results=Scores.liveSelection(candidates,saved.lockedId || saved.liveFinalId)
+            const scheduled=Scores.select(events,"pre").filter(m=>m.stage==="FINAL" && m.cup &&
+                Date.parse(m.date)<=timestamp+2*3600000 &&
+                !/postpon|cancel|suspend|abandon/i.test(m.clockState)).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
+            const missing=upcomingFinal && !events.some(e=>e.id===upcomingFinal.id)
+            const upcoming=missing?upcomingFinal:scheduled[0]||null
+            if(upcomingFinal?.id!==upcoming?.id || upcomingFinal?.date!==upcoming?.date)upcomingFinal=upcoming
+            const preKey=upcoming?upcoming.id+"/"+upcoming.date:""
+            const previews=upcoming && preKey!==saved.preKey?[Object.assign({},upcoming,{pregame:true})]:[]
+            const previous=saved.scores||{}
+            const pending=saved.pending||[]
+            const restoring=!r.historyLoaded
+            for(const game of results) Scores.syncClock(game,matches.find(old=>old.id===game.id),timestamp)
+            const starts=results.filter(m=>!previous[m.id] && !matches.some(o=>o.id===m.id))
+            const finals=Scores.select(events,"post").filter(m=>matches.some(o=>o.id===m.id)||previous[m.id]).map(m=>Object.assign({},m,{final:true}))
+            const cards=[]
+            const ledgers={}
+            const goals=[]
+            const eventsById=new Map(events.map(e=>[e.id,e]))
+            for(const m of results.concat(finals)){
+                const prev=matches.find(old=>old.id===m.id)||previous[m.id]||
+                    (m.id==="401882796" && restoring ? {home:{goals:0},away:{goals:0}} : null)
+                const oldLedger=saved.cards?.[m.id]
+                const ledger=oldLedger?.version===2?oldLedger:{version:2,seen:{}}
+                cards.push(...Scores.cardUpdates(m,eventsById.get(m.id)?.competitions?.[0]?.details,ledger,oldLedger?.version===2))
+                if(!m.final)ledgers[m.id]=ledger
+                goals.push(...Scores.newGoals(prev,m,eventsById.get(m.id)?.competitions?.[0]?.details))
+            }
+            const active={}
+            const summaries=[]
+            for(const m of results){
+                const last=previous[m.id]?.summaryAt || timestamp
+                const due=timestamp-last>=30*60*1000
+                active[m.id]={home:{goals:m.home.goals},away:{goals:m.away.goals},summaryAt:due?timestamp:last}
+                if(due && !goals.concat(cards).some(event=>event.id===m.id))summaries.push(m)
+            }
+            for(const g of goals)g.alertKey=g.id+"/"+g.goal.club+"/"+g.goal.minute+"/"+g.goal.seconds+"/"+timestamp+"/"+goals.indexOf(g)
+            const subHistory={}
+            for(const id of Object.keys(active))if(saved.substitutions?.[id])subHistory[id]=saved.substitutions[id]
+            saveHistory({preKey:preKey,lockedId:results[0]?.id||"",substitutions:subHistory,scores:active,cards:ledgers,pending:pending.concat(goals,cards)})
+            queue=queue.concat(restoring?pending:[],goals,cards,finals,starts,summaries,previews)
+            r.historyLoaded=true
+            const badges=[]
+            for(const m of results.concat(finals,scheduled))badges.push(m.home.logo,m.away.logo)
+            if(badges.length)warmTeams(badges)
+            matches=results
+            pollSubstitutions()
+            if(!spotlight&&queue.length)nextMoment()
+        } catch(e){}
+    }
+    req.send()
+ }
+ Timer{interval:(r.matches.length || (r.upcomingFinal && r.finalSeconds===0))?5000:45000;running:true;repeat:true;triggeredOnStart:true;onTriggered:r.reloadScores()}
+ property double footballNow:Date.now()
+ Timer { interval:1000; running:r.matches.length>0 || !!r.upcomingFinal; repeat:true; triggeredOnStart:true; onTriggered:r.footballNow=Date.now() }
+ readonly property string matchClock: Scores.clockLabel(match,footballNow)
+ property int privacyPreview:0
+ readonly property bool micIndicator:!!s.microphone || privacyPreview===1 || privacyPreview===3
+ readonly property bool cameraIndicator:!!s.camera || privacyPreview>=2
+ property string lastCompactText:""
+ property string fadingText:""
+ property real privacyOpacity:1
+ readonly property int privacyBits:(micIndicator?1:0)+(cameraIndicator?2:0)
+ onPrivacyBitsChanged:if(privacyBits && !open){if(closePhase)interruptClose();privacyEntry.restart()}
+ NumberAnimation {id:privacyEntry;target:r;property:"privacyOpacity";from:0.12;to:1;duration:260;easing.type:Easing.OutSine}
+ onSummaryChanged:{
+    if(summary){lastCompactText=summary;if(!open && fadingText && closePhase)interruptClose();fadingText=""}
+    else if(!open && !closePhase && lastCompactText){
+        heldWidth=width;fadingText=lastCompactText;lastCompactText="";collapse(true)
+    }
+ }
+ readonly property string privacyLabel:micIndicator && cameraIndicator?"Mic e câmera em uso":micIndicator?"Microfone em uso":cameraIndicator?"Câmera em uso":""
+ readonly property bool privacyOnly:!!privacyLabel && !stormMessage && (privacyPreview>0 || (!notice && !spotlight && !ringing &&
+     (privacyTimer.running || (!match && !s.call && !s.screen && !s.low && !s.media.playing))))
+ Timer {id:privacySequence;interval:3200;repeat:true;onTriggered:{
+    if(r.privacyPreview<3)r.privacyPreview++
+    else {stop();r.privacyPreview=0;if(r.spotlight||r.stormMessage)r.open=true}
+ }}
+ Timer{id:privacyTimer;interval:4000}
+ readonly property string summary: privacyOnly?privacyLabel: notice || (match ? match.home.name+"  "+match.home.goals+" : "+match.away.goals+"  "+match.away.name+"   ·   "+matchClock : "") || (s.call?"Discord · "+elapsed:s.screen?"Captura de tela":s.low?"Bateria "+s.battery+"%":(media && (!matches.length || s.media.playing))?s.media.title:"")
+ PaletteSample { id:albumColors; source:r.media ? (r.s.media.art||"") : "" }
+ readonly property var paletteGame: (spotlight?.thermal||spotlight?.weather)?null:spotlight || matches[matchIndex % Math.max(matches.length,1)]
+ PaletteSample {id:homeColors; source:r.paletteGame?.home.logo||""}
+ PaletteSample {id:awayColors; source:r.paletteGame?.away.logo||""}
+ function crestColor(colors,fallback){
+  if(!colors.ready)return fallback
+  const main=colors.dominant
+  return main.hslSaturation<0.18 && colors.highlight.hslSaturation>0.3 ? colors.highlight : main
+ }
+ function shade(color,strength){return Qt.tint("#101117",Qt.rgba(color.r,color.g,color.b,strength))}
+ readonly property color homeInk:crestColor(homeColors,"#476271")
+ readonly property color awayInk:crestColor(awayColors,"#725463")
+ readonly property bool teamSkin:!!match && !stormMessage && !celebrating && !drawn && !notice
+ readonly property bool musicSkin:!teamSkin && !stormMessage && !celebrating && !drawn && media && !!s.media.art && (open?playerView:!!summary && summary===s.media.title)
+ readonly property color coverInk:albumColors.ready?albumColors.dominant:albumAccent
+ readonly property color baseLeft:privacyOnly?(micIndicator?"#17563f":"#163f4d"):teamSkin?shade(homeInk,0.53):musicSkin?shade(coverInk,0.55):open?shade(accent,0.13):"#000000"
+ readonly property color baseRight:privacyOnly?(cameraIndicator?"#13575b":"#102d27"):teamSkin?shade(awayInk,0.39):musicSkin?shade(albumAccent,0.32):open?"#090a0e":"#000000"
+ readonly property color albumAccent: albumColors.ready ? Qt.hsla(albumColors.highlight.hslHue < 0 ? 0 : albumColors.highlight.hslHue, albumColors.highlight.hslSaturation, Math.max(.68,Math.min(.83,albumColors.highlight.hslLightness)),1) : "#c1a0ff"
+ readonly property color victoryGold: "#f3c56d"
+ readonly property real scoreReveal: Math.max(0,Math.min(1,(width/392-0.70)/0.23))
+ property color accent: stormMessage ? "#ff716c" : drawn ? "#64748b" : celebrating ? victoryGold : s.low ? "#ffad60" : s.call ? "#78ecc5" : s.screen || s.audio ? "#ff8e9c" : media ? albumAccent : "#8cb7ff"
+ Behavior on accent { ColorAnimation {duration:420} }
+ property int closePhase:0
+ property real contentAlpha:1
+ property real orbit:0
+ property real glow:0
+ property color closingLeft:"black"
+ property color closingRight:"black"
+ property bool finishMoment:false
+ property bool finishStorm:false
+ function collapse(compact){
+    if((!open && !compact) || closePhase)return
+    closingLeft=leftStop.color
+    closingRight=rightStop.color
+    closePhase=1
+    closeSequence.restart()
+ }
+ function interruptClose(){
+    closeSequence.stop()
+    resumeCompact.stop()
+    closePhase=0;contentAlpha=1;glow=0;orbit=0
+    finishMoment=false;finishStorm=false
+ }
+ Timer {id:resumeCompact;interval:3600;onTriggered:{r.closePhase=0;r.contentAlpha=1}}
+ SequentialAnimation {
+    id:closeSequence
+    NumberAnimation {target:r;property:"contentAlpha";to:0;duration:160}
+    ScriptAction {script:{
+      r.closePhase=2;r.open=false
+      r.fadingText=""
+      if(r.finishMoment){r.miniWeather=false;r.spotlight=null;r.tableStage=false;r.finishMoment=false}
+      if(r.finishStorm){r.stormMessage="";r.finishStorm=false}
+    }}
+    PauseAnimation {duration:330}
+    ScriptAction {script:{r.closePhase=3;r.glow=1;r.orbit=0}}
+    ParallelAnimation {
+        NumberAnimation {target:r;property:"orbit";to:360;duration:680;easing.type:Easing.InOutSine}
+        SequentialAnimation {
+            PauseAnimation {duration:250}
+            NumberAnimation {target:r;property:"glow";to:0;duration:430}
+        }
+    }
+    ScriptAction {script:{r.closePhase=4;resumeCompact.restart()}}
+ }
+ onOpenChanged:{if(!open)pregameControls=false;else if(closePhase)interruptClose()}
+ property real spread: open ? 1 : 0
+ property real unfold: open ? 1 : 0
+ Behavior on spread { NumberAnimation { duration: r.open ? 360 : 310; easing.type: Easing.InOutCubic } }
+ Behavior on unfold { NumberAnimation { duration: r.open ? 470 : 235; easing.type: Easing.InOutCubic } }
+ property real heldWidth:152
+ property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : summary ? (privacyLabel?280:246) : 20
+ Behavior on baseWidth { NumberAnimation { duration: 270; easing.type: Easing.OutCubic } }
+ width: Math.round(baseWidth+(392-baseWidth)*spread)
+ height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:summary?38:20)*(1-unfold)+((ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ Component.onCompleted: reveal()
+ function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
+ function toast(t){notice=t;clear.restart();reveal()}
+ Timer{id:clear;interval:5000;onTriggered:r.notice=""}
+ Timer{interval:1000;running:r.s.call===true;repeat:true;onTriggered:r.now=Date.now()}
+ Timer{id:dismiss;interval:5000;onTriggered:if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.collapse()}
+ property var heatState: ({})
+ function checkHeat(v){
+    const now=Date.now()
+    for(const chip of ["CPU","GPU"]){
+        const sample=v.thermal?.[chip]
+        const state=heatState[chip] || {since:0, alerted:false}
+        heatState[chip]=state
+        if(!sample){state.since=0;continue}
+        if(chip==="CPU"){
+            const last=r.s.thermal?.CPU
+            sample.usage=last && sample.ticks>last.ticks ?
+                Math.min(100,Math.max(0,100*(1-(sample.idle-last.idle)/(sample.ticks-last.ticks)))) : null
+        }
+        const limit=chip==="CPU"?90:85
+        if(sample.temp<limit-5)state.alerted=false
+        if(sample.temp<limit){state.since=0;continue}
+        if(!state.since)state.since=now
+        if(!state.alerted && now-state.since>=10000){
+            state.alerted=true
+            r.queue=[{thermal:chip}].concat(r.queue)
+            if(!r.spotlight)r.nextMoment()
+        }
+    }
+ }
+ Connections{
+  target:islandBridge
+  function onFocused(game){r.open=!game && (!!r.stormMessage || !!r.spotlight);dismiss.stop()}
+  function onStorm(message){
+    if(message.startsWith("hourly-weather:")){
+      const weather=JSON.parse(message.slice(15))
+      r.queue=r.queue.filter(item=>!item.weather).concat([{weather:weather}])
+      if(!r.spotlight && !r.stormMessage && !r.ringing)r.nextMoment()
+      else weatherQueue.start()
+      return
+    }
+    if(r.closePhase)r.interruptClose()
+    if(message==="preview:card-review"){
+      r.queue=[{id:"card-review-demo",demo:true,home:{},away:{},review:{original:"yellow",applied:"red",player:"Curtis Jones (Liverpool)",minute:"",demo:true}}].concat(r.queue)
+      if(!r.spotlight)r.nextMoment();return
+    }
+    if(message==="preview:reviews" || message==="preview:neutral-review"){
+      const clips=(message==="preview:neutral-review"?[""]:["Impedimento","Falta","Toque de mão",""]).map(reason=>({id:"var-demo",demo:true,home:{},away:{},review:{reason,minute:"",demo:true}}))
+      r.queue=clips.concat(r.queue);if(!r.spotlight)r.nextMoment();return
+    }
+    if(message==="preview:privacy"){r.open=false;r.privacyPreview=1;privacySequence.restart();return}
+    if(message==="preview:thermal"){
+      const demos=[{thermal:"CPU",demo:true,reading:{temp:93,usage:88}},{thermal:"GPU",demo:true,reading:{temp:87,usage:96}}]
+      r.queue=demos.concat(r.queue);if(!r.spotlight)r.nextMoment();return
+    }
+    bulletin.expanded=false;r.stormMessage=message;r.open=true;dismiss.stop();stormTimer.restart()}
+  function onPreview(){
+    dismiss.stop();r.open=true
+    const side=(id,name,goals)=>({id:id,name:name,goals:goals,logo:Qt.resolvedUrl("crests/"+id+".png").toString()})
+    const quarters={id:"preview-quarter",demo:true,stage:"QUARTAS DE FINAL",nextStage:"SEMIFINAL",leg:"Volta",home:side("83","Barcelona","1"),away:side("86","Real Madrid","1"),cup:"Champions League",clock:"89′"}
+    const shootout=Object.assign({},quarters,{final:true,qualified:"83",opponent:"Atlético de Madrid",opponentLogo:side("1068","","").logo,otherTie:[side("1068","Atlético de Madrid","2"),side("244","Real Betis","1")],home:Object.assign({},quarters.home,{pen:4}),away:Object.assign({},quarters.away,{pen:3})})
+    const final={id:"preview-final",demo:true,final:true,stage:"FINAL",qualified:"83",home:side("83","Barcelona","2"),away:side("1068","Atlético de Madrid","1"),cup:"Champions League"}
+    const goalDemo=Object.assign({},quarters,{goal:{club:"Barcelona",logo:quarters.home.logo,minute:"89′",penalty:true,player:"Robert Lewandowski",athlete:"125824"}})
+    const cardDemo=Object.assign({},quarters,{booking:{kind:"second",minute:"78′",player:"Robert Lewandowski",athlete:"125824",club:"Barcelona",logo:quarters.home.logo}})
+    const singleCard=(kind,minute)=>Object.assign({},cardDemo,{
+      booking:Object.assign({},cardDemo.booking,{kind:kind,minute:minute})
+    })
+    const subDemo=(incoming,minute)=>Object.assign({},quarters,{substitution:Object.assign({},cardDemo.booking,{incoming,minute})})
+    r.queue=r.queue.concat([subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,final]);if(!r.spotlight)r.nextMoment()
+  }
+  function onUnlocked(){r.toast("Sessão desbloqueada")}
+  function onUpdated(v){
+   if(!r.discordCallAlerts)v.call=false
+   if(v.call && !r.s.call && incoming.call)incoming.clear()
+   if((v.microphone&&!r.s.microphone)||(v.camera&&!r.s.camera))privacyTimer.restart()
+   r.checkHeat(v)
+   if(v.call&&!r.s.call){r.since=Date.now();r.now=r.since}
+   if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
+   if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
+   if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=false
+   if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
+   r.playhead=Math.max(0,v.media.position||0);r.s=v;r.ready=true
+  }
+ }
+ component Note: Text{color:"#e9eaf0";font.pixelSize:13;elide:Text.ElideRight;textFormat:Text.PlainText}
+ component Transport: Button {
+  id:t
+  required property string symbol
+  required property string command
+  required property string label
+  property bool primary: false
+  Layout.fillWidth:true
+  implicitHeight:38
+  hoverEnabled:true
+  Accessible.name:label
+  ToolTip.visible:hovered
+  ToolTip.text:label
+  contentItem:Item { K.Icon {anchors.centerIn:parent;width:21;height:21;source:t.symbol;isMask:true;color:t.primary?"#21152e":"#e4dcee"} }
+  background:Rectangle{radius:18;color:t.primary?(t.down?"#a988cc":r.accent):(t.hovered?"#38303e":"#25232b")}
+  onClicked:islandBridge.act(command,r.s.media.service||"")
+ }
+ component Key: Button {
+  id:k; property string commandName:""
+  implicitHeight:34;hoverEnabled:true; Layout.fillWidth:true
+  contentItem: Text {text:k.text;color:"white";font.pixelSize:13;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
+  background: Rectangle {radius:14;color:k.down?"#485064":k.hovered?"#353846":"#202127"}
+  onClicked:islandBridge.act(commandName,r.s.media.service||"")
+ }
+ Rectangle{
+  y:7;width:parent.width;height:parent.height-7;radius:Math.min(height/2,20);clip:true
+  gradient:Gradient {
+   orientation:Gradient.Horizontal
+   GradientStop{id:leftStop;position:0;color:r.closePhase>=2?"black":r.baseLeft;Behavior on color{ColorAnimation{duration:240}}}
+   GradientStop{position:0.5;color:r.closePhase>=2?"black":r.privacyOnly?"#17382f":r.teamSkin?"#1a1b22":r.musicSkin?r.shade(r.coverInk,0.39):r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
+   GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
+  }
+  border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
+  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(!r.open)r.manualTools=true;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight){dismiss.stop();r.collapse()}}}
+  TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
+  Rectangle {
+   anchors.centerIn:parent;width:20;height:20;radius:10
+   visible:r.closePhase===3;opacity:r.glow;rotation:r.orbit
+   gradient:Gradient {orientation:Gradient.Horizontal
+    GradientStop{position:0;color:r.closingLeft}
+    GradientStop{position:1;color:r.closingRight}
+   }
+  }
+  Item {anchors.fill:parent;opacity:r.contentAlpha;enabled:r.closePhase===0
+  Row {
+   anchors.centerIn:parent; spacing:6; visible:r.miniFinal && r.closePhase===0
+   VectorIcon {anchors.verticalCenter:parent.verticalCenter;width:18;height:18;name:"trophy"}
+   Text {anchors.verticalCenter:parent.verticalCenter;text:r.finalSeconds?r.countdownText(r.finalSeconds):"Atraso"
+    font.family:"monospace";font.pixelSize:13;font.bold:true;color:"#f5e5bd"}
+  }
+  Row {
+   anchors.centerIn:parent;spacing:7
+   visible:r.miniWeather && !r.open && !!r.spotlight?.weather
+   opacity:Math.max(0,1-r.unfold*2)
+   WeatherIcon {anchors.verticalCenter:parent.verticalCenter;width:22;height:22;iconName:r.spotlight?.weather?.icon||"cloud"}
+   Note {anchors.verticalCenter:parent.verticalCenter;text:(r.spotlight?.weather?.temp??"")+" °C";font.bold:true}
+  }
+  RowLayout{
+   visible:!r.miniFinal && !r.miniWeather && !r.open && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+   K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
+   K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
+   Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
+   RowLayout {
+    visible:!r.privacyOnly&&!!r.match&&!r.notice;Layout.fillWidth:true;spacing:5
+    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.home.logo||"";fillMode:Image.PreserveAspectFit}
+    Note {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:48;text:r.match?.home.name||""}
+    Note {font.bold:true;text:r.match?r.match.home.goals+" : "+r.match.away.goals:""}
+    Note {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:48;horizontalAlignment:Text.AlignRight;text:r.match?.away.name||""}
+    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.away.logo||"";fillMode:Image.PreserveAspectFit}
+    Note {font.pixelSize:11;color:"#bfc6ce";text:r.matchClock}
+   }
+   Note{visible:r.privacyOnly||!r.match||!!r.notice;text:r.fadingText||r.summary;Layout.fillWidth:true;Layout.minimumWidth:0}
+   ToolButton {
+    visible: !r.privacyOnly && r.media && !r.match
+    Accessible.name: r.s.media.playing ? "Pausar" : "Continuar"
+    contentItem: VectorIcon {
+     name: r.s.media.playing ? "pause" : "play"
+     width: 18
+     height: 18
+    }
+    onClicked: islandBridge.act("PlayPause", r.s.media.service)
+   }
+   Row{spacing:2;visible:!r.privacyOnly&&!r.match&&(r.s.media.playing===true||r.s.call===true)
+    Repeater{model:4;Rectangle{required property int index;anchors.verticalCenter:parent.verticalCenter;width:3;height:5;radius:2;color:r.accent;SequentialAnimation on height{running:r.s.media.playing===true||r.s.call===true;loops:Animation.Infinite;NumberAnimation{to:7+index*2;duration:180+index*50}NumberAnimation{to:3;duration:230+index*30}}}}
+   }
+  }
+  Substitution {x:14;y:14;width:parent.width-28;height:127
+   person:r.spotlight?.substitution;demo:!!r.spotlight?.demo
+   visible:!!person && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  RowLayout {
+   x:24;y:14;width:parent.width-48;height:74;spacing:12
+   visible:!!r.spotlight?.weather&&!r.stormMessage&&!r.ringing&&r.unfold>0.3
+   WeatherIcon {width:42;height:42;iconName:r.spotlight?.weather?.icon||"cloud"}
+   ColumnLayout {Layout.fillWidth:true;spacing:2
+    Note{text:"Campinas";color:"#bcc6d6";font.pixelSize:11}
+    Note{text:r.spotlight?.weather?.label||"";font.bold:true}
+   }
+   Note{text:(r.spotlight?.weather?.temp??"")+" °C";font.pixelSize:29;font.bold:true}
+  }
+  ToolButton {
+   x:12;y:6;z:3;width:32;height:30
+   visible:r.open && !!r.pregame && !r.stormMessage && !r.ringing && r.unfold>0.7
+   icon.name:r.pregameControls?"go-previous-symbolic":"go-next-symbolic"
+   Accessible.name:r.pregameControls?"Voltar ao pré-jogo":"Mostrar controles"
+   ToolTip.visible:hovered;ToolTip.text:Accessible.name
+   onClicked:{
+    r.pregameControls=!r.pregameControls
+    if(r.pregameControls)r.manualTools=true
+    if(r.spotlight?.pregame){if(r.pregameControls)moment.stop();else moment.restart()}
+   }
+  }
+  Pregame {
+   x:14;y:14;width:parent.width-28;height:112;game:r.pregameControls?null:r.pregame
+   visible:!!game && !r.ringing && !r.stormMessage && r.unfold>0.3
+  }
+  CardReview {x:14;y:14;width:parent.width-28;height:127;review:r.spotlight?.review?.original?r.spotlight.review:null
+   visible:!!review && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  GoalReview {x:14;y:14;width:parent.width-28;height:127;review:r.spotlight?.review?.original?null:r.spotlight?.review
+   visible:!!review && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  Thermal {
+   x:14;y:14;width:parent.width-28;height:127
+   chip:r.spotlight?.thermal||""; demo:!!r.spotlight?.reading;sample:r.spotlight?.reading||r.s.thermal?.[chip]
+   visible:!!chip && !r.ringing && !r.stormMessage && r.unfold>0.3
+  }
+  Booking {x:14;y:14;width:parent.width-28;height:127;booking:r.spotlight?.booking;demo:!!r.spotlight?.demo
+   visible:!!booking && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  Goal {x:14;y:14;width:parent.width-28;height:127
+   game:r.spotlight?.goal?r.spotlight:null
+   visible:!!game && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  Draw {
+   id:draw; x:14; y:14; width:parent.width-28; height:implicitHeight
+   visible:!r.betweenCards && r.drawn && !r.ringing && !r.stormMessage && r.unfold>0.3
+   game:r.drawn?r.spotlight:null; rows:r.rankings; phase:r.drawn?r.victoryPhase:0; scoreReveal:r.scoreReveal
+  }
+  Victory{id:victory;resetting:r.betweenCards;opacity:r.betweenCards?0:1;gold:r.victoryGold;scoreReveal:r.scoreReveal;visible:r.celebrating && !r.ringing && !r.stormMessage && r.unfold>0.3;x:14;y:14;width:parent.width-28;height:implicitHeight;game:(r.spotlight?.thermal||r.spotlight?.weather)?null:r.spotlight;rows:r.rankings;phase:r.victoryPhase}
+  DiscordRing {
+   id:incoming; enabled:r.discordCallAlerts; x:18;y:14;width:parent.width-36;visible:r.ringing && r.open
+   onCallChanged:{if(call){if(r.closePhase)r.interruptClose();r.open=true;dismiss.stop()}else if(!r.spotlight&&!r.stormMessage)dismiss.restart()}
+   onOpenDiscord:islandBridge.act("discord","")
+  }
+  InmetCard {
+   id:bulletin;x:18;y:14;width:parent.width-36
+   visible:r.inmet && r.open;message:r.inmet?r.stormMessage:""
+   onExpandedChanged:if(expanded)stormTimer.stop();else if(r.inmet)stormTimer.restart()
+  }
+  ColumnLayout{
+   id:pane;visible:(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open;opacity:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
+   ColumnLayout{
+    visible:!!r.stormMessage;Layout.fillWidth:true;spacing:6
+    Note{text:r.stormMessage.startsWith("IDAP • ")?"DEFESA CIVIL":"ALERTA DE TEMPO";color:"#ff8b82";font.bold:true;font.letterSpacing:1.2}
+    Text{text:r.stormMessage;textFormat:Text.PlainText;Layout.fillWidth:true;color:"white";font.pixelSize:18;wrapMode:Text.WordWrap}
+    Note{text:r.stormMessage.startsWith("IDAP • ")?"Defesa Civil • IDAP":r.stormMessage.startsWith("INMET • ")?"INMET via RadarMeteorológico":"Open-Meteo";color:"#bbc0c8"}
+   }
+   RowLayout {
+    visible:!r.playerView;Layout.fillWidth:true;spacing:12
+    Rectangle {
+     width:42;height:42;radius:21;color:"#191d23"
+     Canvas { id:ring;anchors.fill:parent;property int charge:r.s.battery||0;onChargeChanged:requestPaint();property color ink:r.accent;onInkChanged:requestPaint()
+      onPaint:{let c=getContext("2d");c.reset();c.lineWidth=3;c.strokeStyle="#383a42";c.beginPath();c.arc(21,21,17,0,Math.PI*2);c.stroke();c.strokeStyle=ink;c.beginPath();c.arc(21,21,17,-Math.PI/2,-Math.PI/2+Math.PI*2*charge/100);c.stroke()}
+     }
+     Note{anchors.centerIn:parent;text:r.s.battery>=0?r.s.battery+"":"—";font.bold:true}
+    }
+    ColumnLayout{Layout.fillWidth:true;spacing:2
+     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:r.s.call?"DISCORD":r.playerView?"MÍDIA":"ABACATÃO";font.letterSpacing:1.3}
+     Note{Layout.fillWidth:true;font.pixelSize:17;font.bold:true;text:r.notice||(r.s.call?"Microfone ativo":r.playerView?(r.s.media.playing?"Tocando agora":"Reprodução pausada"):r.s.low?"Bateria fraca":r.s.mute?"Som silenciado":"Controles rápidos")}
+    }
+    ToolButton {
+     visible: r.media
+     Accessible.name: "Abrir player"
+     contentItem: VectorIcon {
+      name: "music-note"
+      width: 18
+      height: 18
+     }
+     onClicked: r.manualTools = false
+    }
+    ToolButton{text:"×";Accessible.name:"Recolher ilha";onClicked:r.open=false}
+   }
+   Note{visible:!r.playerView&&(!!r.s.phones||r.s.audio===true||r.s.screen===true);Layout.fillWidth:true;text:[r.s.phones,r.s.audio?"Microfone ativo":"",r.s.screen?"Captura de tela":""].filter(Boolean).join("  ·  ")}
+   RowLayout{visible:r.playerView;Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
+    ColumnLayout{Layout.fillWidth:true;Note{font.bold:true;Layout.fillWidth:true;text:r.s.media.title||""}Note{Layout.fillWidth:true;text:r.s.media.artist||""}}}
+   Note {visible:r.playerView && r.liveMedia;text:"●  AO VIVO";color:"#ff8787";font.bold:true;font.pixelSize:11}
+   RowLayout{
+    visible:r.playerView && !r.liveMedia && r.s.media.position>=0 && r.s.media.length>0;Layout.fillWidth:true
+    Note{text:r.stamp(r.playhead);font.pixelSize:11}
+    Rectangle{Layout.fillWidth:true;implicitHeight:5;radius:3;color:"#413e46"
+     Rectangle{height:parent.height;radius:3;width:parent.width*Math.min(1,r.playhead/(r.s.media.length||1));color:r.accent}}
+    Note{text:"−"+r.stamp((r.s.media.length||0)-r.playhead);font.pixelSize:11}
+   }
+   RowLayout{visible:r.playerView;spacing:8
+    Transport{symbol:"media-skip-backward-symbolic";label:"Faixa anterior";command:"Previous"}
+    Transport{symbol:r.s.media.playing?"media-playback-pause-symbolic":"media-playback-start-symbolic";label:r.s.media.playing?"Pausar":"Continuar";command:"PlayPause";primary:true}
+    Transport{symbol:"media-skip-forward-symbolic";label:"Próxima faixa";command:"Next"}
+    Transport{symbol:"view-media-playlist";label:"Abrir playlists do YouTube Music";command:"playlists"}
+    Transport{visible:r.s.media.loop!=null;symbol:"media-playlist-repeat";label:r.s.media.loop==="Track"?"Desativar repetição":"Repetir faixa";command:"loop";primary:r.s.media.loop==="Track"}
+   }
+   Note{visible:r.s.call===true;text:"Discord · microfone ativo há "+r.elapsed}
+   RowLayout{visible:r.s.call===true;Key{text:r.s.micMuted?"Ativar mic":"Mutar mic";commandName:"mic"}Key{text:"Saída de som";commandName:"audio"}Key{text:"Abrir chamada";commandName:"discord"}}
+   Rectangle{
+    Layout.fillWidth:true;implicitHeight:76;visible:!!r.match&&!r.tableStage;radius:15
+    gradient:Gradient{orientation:Gradient.Horizontal
+     GradientStop{position:0;color:r.shade(r.homeInk,0.48)}
+     GradientStop{position:0.5;color:"#191b22"}
+     GradientStop{position:1;color:r.shade(r.awayInk,0.42)}
+    }
+    RowLayout{anchors.fill:parent;anchors.margins:9
+     ColumnLayout{Layout.preferredWidth:94;Image{Layout.alignment:Qt.AlignHCenter;Layout.preferredWidth:30;Layout.preferredHeight:30;source:r.match?r.match.home.logo:"";fillMode:Image.PreserveAspectFit}Note{Layout.alignment:Qt.AlignHCenter;Layout.maximumWidth:94;text:r.match?r.match.home.name:""}}
+     ColumnLayout{Layout.fillWidth:true;spacing:0
+      Note{Layout.alignment:Qt.AlignHCenter;color:"#87e8b3";font.pixelSize:10;text:r.match?.stage?r.match.stage+(r.spotlight?.final?" • FIM DE JOGO":r.match.leg?" • "+r.match.leg:""):r.match?(r.spotlight?.final?"FIM DE JOGO":r.spotlight?(r.spotlight.demo?"PRÉVIA  ·  ":"JOGO AO VIVO  ·  ")+r.matchClock:"AO VIVO  ·  "+r.matchClock):""}
+      Note{Layout.alignment:Qt.AlignHCenter;font.pixelSize:24;font.bold:true;opacity:r.scoreReveal;text:r.match?Scores.score(r.match):""}
+      Note{Layout.alignment:Qt.AlignHCenter;font.pixelSize:10;text:r.match?.stage?(r.matchClock||""):r.match?(r.match.home.pen!=null&&r.match.away.pen!=null?"Pênaltis "+r.match.home.pen+" : "+r.match.away.pen:r.match.cup):""}
+     }
+     ColumnLayout{Layout.preferredWidth:94;Image{Layout.alignment:Qt.AlignHCenter;Layout.preferredWidth:30;Layout.preferredHeight:30;source:r.match?r.match.away.logo:"";fillMode:Image.PreserveAspectFit}Note{Layout.alignment:Qt.AlignHCenter;Layout.maximumWidth:94;text:r.match?r.match.away.name:""}}
+    }
+   }
+   ColumnLayout{Layout.fillWidth:true;visible:r.tableStage
+    opacity:r.tableStage?1:0;Behavior on opacity{NumberAnimation{duration:420}}
+    RowLayout{Image{Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.match?.home.logo||""}
+      Note{font.bold:true;text:(r.match?.home.name||"")+" · Classificação"}}
+    Repeater{model:r.tableStage?r.rankings:[];delegate:RowLayout{required property var modelData;Layout.fillWidth:true
+      Note{text:modelData.rank+"º"} Image{Layout.preferredWidth:17;Layout.preferredHeight:17;source:modelData.logo}
+      Note{Layout.fillWidth:true;text:modelData.name}Note{text:modelData.points+" pts"}}}
+   }
+   Rectangle{visible:!r.playerView;Layout.fillWidth:true;implicitHeight:1;color:"#383944"}
+   RowLayout{visible:!r.playerView;Layout.fillWidth:true
+    Repeater {
+     model:r.appLaunchers
+     delegate:Button {
+      required property var modelData
+      Layout.fillWidth:true
+      implicitHeight:40
+      hoverEnabled:true
+      Accessible.name:modelData.name
+      ToolTip.visible:hovered
+      ToolTip.text:modelData.name
+      background:Rectangle{radius:13;color:parent.hovered?"#353846":"#202127"}
+      contentItem:Item {
+       Image {
+        anchors.centerIn:parent
+        width:24;height:24
+        source:modelData.icon||""
+        sourceSize:Qt.size(64,64)
+        fillMode:Image.PreserveAspectFit
+        visible:source!==""
+        smooth:true
+       }
+       Text {
+        anchors.centerIn:parent
+        visible:modelData.icon===""
+        text:(modelData.name||"?").slice(0,1).toUpperCase()
+        color:"#e4dcee"
+        font.pixelSize:16
+        font.bold:true
+       }
+      }
+      onClicked: {
+       if(modelData.command) islandBridge.openApp(modelData.command,modelData.arguments||"")
+      }
+     }
+    }
+   }
+  }
+  }
+ }
+}

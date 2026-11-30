@@ -1,0 +1,220 @@
+import asyncio
+import os
+from pathlib import Path
+import shutil
+import shlex
+import subprocess
+import sys
+import tempfile
+import threading
+
+from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QSurfaceFormat
+from PySide6.QtQuick import QQuickView
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from apps import discover_apps
+from config import load_config
+from updater import check_for_update
+
+if getattr(sys, "frozen", False):
+    RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    HERE = RESOURCE_ROOT / "windows"
+else:
+    HERE = Path(__file__).resolve().parent
+    RESOURCE_ROOT = HERE.parent
+
+
+class Bridge(QObject):
+    # The QML layer listens for this signal when refreshing the app launcher.
+    # Without declaring it, QQuickView fails while loading Dot.qml on Windows.
+    appsChanged = Signal("QVariantList")
+    updated = Signal("QVariantMap")
+    focused = Signal(bool)
+    storm = Signal(str)
+    preview = Signal()
+    unlocked = Signal()
+
+    @Slot(str, str)
+    def act(self, command, player):
+        urls = {"discord": "discord://", "steam": "steam://open/main",
+                "music": "https://music.youtube.com",
+                "playlists": "https://music.youtube.com/library/playlists"}
+        if command in urls:
+            QDesktopServices.openUrl(QUrl(urls[command]))
+        elif command == "files":
+            subprocess.Popen(["explorer.exe", str(Path.home())])
+        elif command == "config":
+            if getattr(sys, "frozen", False):
+                subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe"))])
+            else:
+                subprocess.Popen([sys.executable, str(HERE / "config_app.py")])
+        elif player and command in ("Next", "Previous", "PlayPause"):
+            asyncio.run(control(command, player))
+
+
+    @Slot()
+    def refresh_apps(self):
+        def worker():
+            try:
+                self.appsChanged.emit(discover_apps())
+            except Exception:
+                self.appsChanged.emit([])
+        threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(str, str)
+    def openApp(self, command, arguments=""):
+        self.open_app(command, arguments)
+
+    @Slot(str, str)
+    def open_app(self, command, arguments=""):
+        try:
+            executable = Path(command)
+            if not executable.exists():
+                return
+            extra = shlex.split(arguments, posix=False) if arguments else []
+            subprocess.Popen(
+                [str(executable), *extra],
+                cwd=str(executable.parent),
+            )
+        except (OSError, ValueError):
+            pass
+
+
+async def control(command, player):
+    from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+    try:
+        session = (await Manager.request_async()).get_current_session()
+        if session and session.source_app_user_model_id == player:
+            actions = {"Next": session.try_skip_next_async,
+                       "Previous": session.try_skip_previous_async,
+                       "PlayPause": session.try_toggle_play_pause_async}
+            await actions[command]()
+    except OSError:
+        pass
+
+
+async def monitor(bridge, stopping):
+    import psutil
+    from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+    while not stopping.is_set():
+        media = {}
+        try:
+            session = (await Manager.request_async()).get_current_session()
+            if session:
+                props = await session.try_get_media_properties_async()
+                clock = session.get_timeline_properties()
+                media = dict(service=session.source_app_user_model_id, title=props.title,
+                             artist=props.artist,
+                             playing=int(session.get_playback_info().playback_status) == 4,
+                             length=clock.end_time.total_seconds(),
+                             position=clock.position.total_seconds())
+        except (OSError, RuntimeError):
+            pass
+        battery = psutil.sensors_battery()
+        bridge.updated.emit(dict(media=media,
+                                 battery=round(battery.percent) if battery else 100,
+                                 low=bool(battery and not battery.power_plugged and battery.percent <= 15)))
+        await asyncio.sleep(2)
+
+
+def main():
+    fmt = QSurfaceFormat.defaultFormat()
+    fmt.setAlphaBufferSize(8)
+    QSurfaceFormat.setDefaultFormat(fmt)
+    app = QApplication(sys.argv)
+    app.setOrganizationName("Rafa Stuff Rooms")
+    app.setApplicationName("Island")
+    app.setQuitOnLastWindowClosed(False)
+    settings = load_config()
+    ui = Path(sys.argv[sys.argv.index("--ui-dir") + 1]) / "island"
+    shutil.copytree(RESOURCE_ROOT / "island", ui)
+    dot = ui / "Dot.qml"
+    dot.write_text(dot.read_text(encoding="utf-8").replace(
+        "import org.kde.kirigami as K", 'import "compat" as K'), encoding="utf-8")
+    shutil.copytree(HERE / "compat", ui / "compat")
+    shutil.copyfile(HERE / "DiscordRing.qml", ui / "DiscordRing.qml")
+    bridge = Bridge()
+    view = QQuickView()
+    view.setColor(QColor("transparent"))
+    view.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
+                  Qt.WindowDoesNotAcceptFocus)
+    view.rootContext().setContextProperty("islandBridge", bridge)
+    view.rootContext().setContextProperty("islandConfig", settings)
+    view.setResizeMode(QQuickView.SizeViewToRootObject)
+    view.setSource(QUrl.fromLocalFile(str(dot)))
+    if not view.rootObject():
+        errors = view.errors()
+        detail = "\\n".join(error.toString() for error in errors) or "O QML não criou a janela principal."
+        print(f"Island startup error:\\n{detail}", file=sys.stderr, flush=True)
+        if "--smoke" not in sys.argv:
+            try:
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.critical(
+                    None,
+                    "Island",
+                    "A Island não conseguiu iniciar.\\n\\n" + detail,
+                )
+            except Exception:
+                pass
+        return 1
+
+    # QQuickView não fica visível automaticamente no porte Windows.
+    # Sem esta chamada o processo e o ícone da bandeja podem existir,
+    # mas a Island não aparece na tela.
+    view.show()
+    QTimer.singleShot(0, bridge.refresh_apps)
+
+    def place(*args):
+        screen = app.primaryScreen()
+        if not screen:
+            return
+        rect = screen.geometry()
+        position = settings.get("appearance", {}).get("position", "top-center")
+        x = rect.x() + (rect.width() - view.width()) // 2
+        if position == "top-left":
+            x = rect.x() + 24
+        elif position == "top-right":
+            x = rect.right() - view.width() - 24
+        view.setPosition(x, rect.y())
+
+    view.widthChanged.connect(place)
+    app.primaryScreenChanged.connect(place)
+    place()
+    tray = QSystemTrayIcon(QIcon(str(ui / "music.svg")))
+    menu = QMenu()
+    menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
+    menu.addAction("Prévia de futebol", bridge.preview.emit)
+    menu.addAction("Sair", app.quit)
+    tray.setContextMenu(menu)
+    tray.setToolTip("Rafa Stuff Rooms • Island")
+    tray.show()
+    stopping = threading.Event()
+    if "--smoke" in sys.argv:
+        QTimer.singleShot(100, bridge.preview.emit)
+        QTimer.singleShot(1000, app.quit)
+    elif os.name == "nt":
+        threading.Thread(target=lambda: asyncio.run(monitor(bridge, stopping)),
+                         daemon=True).start()
+    result = app.exec()
+    stopping.set()
+    return result
+
+
+def launch():
+    if "--ui-dir" in sys.argv:
+        return main()
+    if getattr(sys, "frozen", False):
+        if check_for_update(RESOURCE_ROOT, Path(sys.executable).parent):
+            return 0
+        with tempfile.TemporaryDirectory(prefix="rafa-island-") as tmp:
+            sys.argv.extend(["--ui-dir", tmp])
+            return main()
+    with tempfile.TemporaryDirectory(prefix="rafa-island-") as tmp:
+        return subprocess.run(
+            [sys.executable, __file__, *sys.argv[1:], "--ui-dir", tmp]
+        ).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(launch())

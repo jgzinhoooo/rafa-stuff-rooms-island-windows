@@ -1,0 +1,17 @@
+name: Verificar porte Windows
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verificar:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r windows/requirements.txt
+      - run: python -c "import psutil; from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager"
+      - run: python windows/main.py --smoke
+        env:
+          QT_QUICK_BACKEND: software

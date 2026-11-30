@@ -1,0 +1,70 @@
+ISLAND PROPRIETARY LICENSE
+Copyright (c) 2026 jgzinhoooo / Joás Rafael Ferreira da Silva
+All rights reserved.
+
+1. Ownership
+
+This software, including its source code, documentation, assets, build scripts,
+configuration files, installer, compiled binaries, and related materials
+("Software"), is proprietary and remains the exclusive property of the copyright
+holder.
+
+2. Restrictions
+
+No permission is granted to any person or organization to:
+
+- copy, reproduce, or redistribute the source code or any part of it;
+- use the source code, algorithms, architecture, assets, or implementation in
+  another project;
+- modify, adapt, translate, fork, merge, or create derivative works;
+- sell, rent, sublicense, publish, repackage, or commercially exploit the
+  Software;
+- upload the Software or modified versions to another repository, website,
+  store, or distribution platform;
+- remove or alter copyright, author, attribution, or license notices;
+- use the Software or its code to create a competing product;
+- reverse engineer, decompile, disassemble, or extract the source code from
+  compiled binaries, except where applicable law cannot legally restrict it.
+
+3. Official binaries
+
+Downloading or running an unmodified official executable from an official
+release of this repository is permitted for personal, non-commercial use only.
+This permission does not grant any right to access, copy, reuse, modify, extract,
+redistribute, or incorporate the source code or any component into another
+project.
+
+Unofficial builds, modified versions, repackaged installers, and redistributed
+copies are not authorized.
+
+4. Contributions
+
+Unless a separate written agreement says otherwise, any contribution, patch,
+suggestion, or submission provided to this project may be used, modified, and
+distributed by the copyright holder as part of the Software, without creating
+any additional rights for the contributor.
+
+5. No warranty
+
+The Software is provided "AS IS", without warranty of any kind, express or
+implied. The copyright holder is not liable for any claim, damages, or other
+liability arising from the use of the Software, to the maximum extent permitted
+by law.
+
+6. Termination
+
+Any permission granted by this license ends automatically if these terms are
+violated. Upon termination, all copies and modified versions in your possession
+must be deleted.
+
+7. Permission requests
+
+Requests for written permission or commercial licensing must be made directly
+to the copyright holder through the contact information listed in the project
+repository.
+
+If any provision of this license is unenforceable, the remaining provisions
+continue to apply.
+
+This license is not an open-source license. No rights are granted except those
+expressly stated above.
