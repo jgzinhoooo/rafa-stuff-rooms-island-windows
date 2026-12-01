@@ -216,7 +216,19 @@ def main():
     tray = QSystemTrayIcon(QIcon(str(ui / "music.svg")))
     menu = QMenu()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
-    menu.addAction("Prévia de futebol", bridge.preview.emit)
+
+    def trigger_all_previews():
+        bridge.preview.emit()
+        bridge.storm.emit("preview:card-review")
+        bridge.storm.emit("preview:reviews")
+
+    previews_menu = menu.addMenu("Prévias de futebol")
+    previews_menu.addAction("Todas as prévias", trigger_all_previews)
+    previews_menu.addSeparator()
+    previews_menu.addAction("Partida (Pré-jogo, Sub, Cartões, Gol, Final)", bridge.preview.emit)
+    previews_menu.addAction("Revisão de Cartão (VAR)", lambda: bridge.storm.emit("preview:card-review"))
+    previews_menu.addAction("Revisões do VAR", lambda: bridge.storm.emit("preview:reviews"))
+
     menu.addAction("Sair", app.quit)
     tray.setContextMenu(menu)
     tray.setToolTip("Rafa Stuff Rooms • Island")

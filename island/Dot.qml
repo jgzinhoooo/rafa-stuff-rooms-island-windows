@@ -425,7 +425,9 @@ Item {
       booking:Object.assign({},cardDemo.booking,{kind:kind,minute:minute})
     })
     const subDemo=(incoming,minute)=>Object.assign({},quarters,{substitution:Object.assign({},cardDemo.booking,{incoming,minute})})
-    r.queue=r.queue.concat([subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,final]);if(!r.spotlight)r.nextMoment()
+    const drawDemo=Object.assign({},quarters,{id:"preview-draw",final:true,table:true,home:side("83","Barcelona","1"),away:side("86","Real Madrid","1")})
+    const pregameDemo=Object.assign({},quarters,{id:"preview-pregame",pregame:true,date:new Date(Date.now()+900000).toISOString()})
+    r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
   }
   function onUnlocked(){r.toast("Sessão desbloqueada")}
   function onUpdated(v){
