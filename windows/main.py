@@ -32,6 +32,8 @@ class Bridge(QObject):
     # Without declaring it, QQuickView fails while loading Dot.qml on Windows.
     appsChanged = Signal("QVariantList")
     updated = Signal("QVariantMap")
+    updateProgress = Signal("QVariantMap")
+    updateFinished = Signal()
     focused = Signal(bool)
     storm = Signal(str)
     preview = Signal()
@@ -290,7 +292,30 @@ def main():
     previews_menu.addAction("Partida (Pré-jogo, Sub, Cartões, Gol, Final)", bridge.preview.emit)
     previews_menu.addAction("Revisão de Cartão (VAR)", lambda: bridge.storm.emit("preview:card-review"))
     previews_menu.addAction("Revisões do VAR", lambda: bridge.storm.emit("preview:reviews"))
+    previews_menu.addAction("Tela de atualização (Updating...)", lambda: bridge.storm.emit("preview:updating"))
 
+    update_lock = threading.Lock()
+
+    def trigger_update_check():
+        if "--smoke" in sys.argv:
+            return
+        if not update_lock.acquire(blocking=False):
+            return
+
+        def worker():
+            try:
+                install_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else RESOURCE_ROOT
+                def on_progress(**payload):
+                    bridge.updateProgress.emit(payload)
+                if check_for_update(RESOURCE_ROOT, install_dir, progress_cb=on_progress):
+                    bridge.updateFinished.emit()
+            finally:
+                update_lock.release()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    bridge.updateFinished.connect(lambda: QTimer.singleShot(600, app.quit))
+    menu.addAction("Verificar atualizações agora", trigger_update_check)
     menu.addAction("Sair", app.quit)
     tray.setContextMenu(menu)
     tray.setToolTip("Rafa Stuff Rooms • Island")
@@ -319,6 +344,12 @@ def main():
     config_timer = QTimer()
     config_timer.timeout.connect(reload_if_changed)
     config_timer.start(2000)
+
+    update_timer = QTimer()
+    update_timer.timeout.connect(trigger_update_check)
+    if "--smoke" not in sys.argv:
+        update_timer.start(30 * 60 * 1000)
+        QTimer.singleShot(5000, trigger_update_check)
     stopping = threading.Event()
     if "--smoke" in sys.argv:
         QTimer.singleShot(100, bridge.preview.emit)
@@ -335,8 +366,6 @@ def launch():
     if "--ui-dir" in sys.argv:
         return main()
     if getattr(sys, "frozen", False):
-        if check_for_update(RESOURCE_ROOT, Path(sys.executable).parent):
-            return 0
         with tempfile.TemporaryDirectory(prefix="rafa-island-") as tmp:
             sys.argv.extend(["--ui-dir", tmp])
             return main()

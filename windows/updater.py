@@ -192,7 +192,7 @@ def _schedule_replace(install_dir, stage_dir, temp_dir, remote_version):
     )
 
 
-def check_for_update(resource_root, install_dir):
+def check_for_update(resource_root, install_dir, progress_cb=None):
     """Download a newer public release, validate it, and schedule a safe replacement with rollback."""
     if os.name != "nt":
         return False
@@ -205,6 +205,19 @@ def check_for_update(resource_root, install_dir):
         return False
     force_update = bool(updates.get("force_update", False))
 
+    def report(active, progress=0.0, version="", stage="download"):
+        if progress_cb:
+            try:
+                progress_cb(
+                    active=active,
+                    progress=max(0.0, min(1.0, float(progress))),
+                    version=str(version or ""),
+                    stage=stage,
+                )
+            except Exception:
+                pass
+
+    remote = ""
     try:
         release, asset = _latest_release()
         if not release or not asset:
@@ -226,6 +239,8 @@ def check_for_update(resource_root, install_dir):
             settings["updates"]["force_update"] = False
             save_config(settings)
 
+        report(True, 0.02, remote, "download")
+
         temp_dir = Path(tempfile.mkdtemp(prefix="island-update-"))
         archive = temp_dir / "Island-Windows.zip"
         stage_dir = temp_dir / "stage"
@@ -233,32 +248,54 @@ def check_for_update(resource_root, install_dir):
             asset["browser_download_url"],
             headers={"User-Agent": "Island-Updater"},
         )
+        total_size = int(asset.get("size") or 0)
+        downloaded = 0
         with urllib.request.urlopen(request, timeout=180) as response:
-            archive.write_bytes(response.read())
+            header_len = response.headers.get("Content-Length")
+            if header_len and header_len.isdigit():
+                total_size = int(header_len)
+            with archive.open("wb") as out:
+                while True:
+                    chunk = response.read(65536)
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    downloaded += len(chunk)
+                    if total_size > 0:
+                        frac = min(1.0, downloaded / total_size)
+                        report(True, 0.80 * frac, remote, "download")
 
+        report(True, 0.82, remote, "install")
         if not _verify_sha256(release, archive):
             _record_failed_version(remote, "checksum SHA-256 inválido")
             shutil.rmtree(temp_dir, ignore_errors=True)
+            report(False, 0.0, remote, "error")
             return False
 
+        report(True, 0.88, remote, "install")
         with zipfile.ZipFile(archive) as package:
             bad_file = package.testzip()
             if bad_file is not None:
                 _record_failed_version(remote, f"zip corrompido em {bad_file}")
                 shutil.rmtree(temp_dir, ignore_errors=True)
+                report(False, 0.0, remote, "error")
                 return False
             package.extractall(stage_dir)
 
+        report(True, 0.94, remote, "install")
         ok, reason = _validate_stage(stage_dir)
         if not ok:
             _record_failed_version(remote, reason)
             shutil.rmtree(temp_dir, ignore_errors=True)
+            report(False, 0.0, remote, "error")
             return False
 
+        report(True, 1.0, remote, "done")
         _schedule_replace(Path(install_dir), stage_dir, temp_dir, remote)
         return True
     except (OSError, ValueError, TypeError, urllib.error.URLError, zipfile.BadZipFile) as exc:
         _log(f"[updater] erro ao verificar atualização: {exc}")
+        report(False, 0.0, remote, "error")
         return False
 
 

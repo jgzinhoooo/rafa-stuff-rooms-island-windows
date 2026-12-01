@@ -33,6 +33,25 @@ Item {
  property bool discordCallAlerts:false
  readonly property bool ringing:discordCallAlerts && !!incoming.call && !stormMessage
  property string stormMessage:""
+ property bool updatingActive:false
+ property real updateRatio:0
+ property string updateVersion:""
+ property string updateStage:"download"
+ property bool updateClockSettled:false
+ Timer{id:updateClockTimer;interval:70;onTriggered:r.updateClockSettled=true}
+ Timer{id:updatePreviewTimer;interval:120;repeat:true;onTriggered:{
+  if(r.updateRatio<0.80){
+   r.updateStage="download"
+   r.updateRatio=Math.min(0.80,r.updateRatio+0.04)
+  }else if(r.updateRatio<1.0){
+   r.updateStage="install"
+   r.updateRatio=Math.min(1.0,r.updateRatio+0.05)
+  }else{
+   stop()
+   updatePreviewEnd.restart()
+  }
+ }}
+ Timer{id:updatePreviewEnd;interval:1100;onTriggered:{r.updatingActive=false;r.updateClockSettled=false;if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.collapse()}}
  Timer{id:stormTimer;interval:22000;onTriggered:{if(r.open&&!over.hovered&&!r.spotlight&&!incoming.call){r.finishStorm=true;r.collapse();return}r.stormMessage="";if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.open=false}}
  property string notice:""
  property double since:0
@@ -356,13 +375,13 @@ Item {
  property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:summary?38:20)*(1-unfold)+((ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
  Timer{id:clear;interval:5000;onTriggered:r.notice=""}
  Timer{interval:1000;running:r.s.call===true;repeat:true;onTriggered:r.now=Date.now()}
- Timer{id:dismiss;interval:5000;onTriggered:if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.collapse()}
+ Timer{id:dismiss;interval:5000;onTriggered:if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive)r.collapse()}
  property var heatState: ({})
  function checkHeat(v){
     const now=Date.now()
@@ -407,6 +426,11 @@ Item {
       const clips=(message==="preview:neutral-review"?[""]:["Impedimento","Falta","Toque de mão",""]).map(reason=>({id:"var-demo",demo:true,home:{},away:{},review:{reason,minute:"",demo:true}}))
       r.queue=clips.concat(r.queue);if(!r.spotlight)r.nextMoment();return
     }
+    if(message==="preview:updating"){
+      r.updatingActive=true;r.updateRatio=0;r.updateVersion="1.0.9";r.updateStage="download"
+      r.updateClockSettled=false;r.open=true;dismiss.stop()
+      updateClockTimer.restart();updatePreviewTimer.restart();return
+    }
     if(message==="preview:privacy"){r.open=false;r.privacyPreview=1;privacySequence.restart();return}
     if(message==="preview:thermal"){
       const demos=[{thermal:"CPU",demo:true,reading:{temp:93,usage:88}},{thermal:"GPU",demo:true,reading:{temp:87,usage:96}}]
@@ -428,6 +452,21 @@ Item {
     const drawDemo=Object.assign({},quarters,{id:"preview-draw",final:true,table:true,home:side("83","Barcelona","1"),away:side("86","Real Madrid","1")})
     const pregameDemo=Object.assign({},quarters,{id:"preview-pregame",pregame:true,date:new Date(Date.now()+900000).toISOString()})
     r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
+  }
+  function onUpdateProgress(info){
+   const active=!!info.active
+   if(active){
+    if(r.closePhase)r.interruptClose()
+    if(!r.updatingActive){r.updateClockSettled=false;updateClockTimer.restart()}
+    r.updatingActive=true
+    r.updateRatio=Math.max(0,Math.min(1,Number(info.progress||0)))
+    r.updateVersion=String(info.version||"")
+    r.updateStage=String(info.stage||"download")
+    r.open=true;dismiss.stop()
+   }else{
+    r.updatingActive=false;r.updateClockSettled=false
+    if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight)r.collapse()
+   }
   }
   function onUnlocked(){r.toast("Sessão desbloqueada")}
   function onUpdated(v){
@@ -604,8 +643,74 @@ Item {
    visible:r.inmet && r.open;message:r.inmet?r.stormMessage:""
    onExpandedChanged:if(expanded)stormTimer.stop();else if(r.inmet)stormTimer.restart()
   }
+  Item {
+   id:updatingPane
+   visible:r.updatingActive && r.unfold>0.25
+   enabled:r.open && r.updatingActive
+   opacity:Math.max(0,(r.unfold-0.25)/0.75)
+   x:(parent.width-width)/2
+   y:14+8*(1-r.unfold)
+   width:364
+   implicitHeight:56
+   height:implicitHeight
+   Rectangle {
+    id:updateClockWrap
+    width:44;height:44;radius:22;color:"#191d26";border.width:1;border.color:"#338ff0bb"
+    anchors.verticalCenter:parent.verticalCenter
+    x:r.updateClockSettled?4:(updatingPane.width-width)/2
+    Behavior on x { NumberAnimation { duration: 420; easing.type: Easing.OutQuint } }
+    VectorIcon {
+     anchors.centerIn:parent
+     width:24;height:24
+     name:"clock"
+    }
+   }
+   ColumnLayout {
+    anchors.left:updateClockWrap.right
+    anchors.leftMargin:14
+    anchors.right:parent.right
+    anchors.rightMargin:6
+    anchors.verticalCenter:parent.verticalCenter
+    spacing:7
+    opacity:r.updateClockSettled?1:0
+    Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    RowLayout {
+     Layout.fillWidth:true
+     Text {
+      text:"Updating..."
+      color:"white"
+      font.pixelSize:15
+      font.bold:true
+      Layout.fillWidth:true
+     }
+     Note {
+      text:(r.updateStage==="install"||r.updateStage==="done"?"Instalando ":"Baixando ")+Math.round(r.updateRatio*100)+"%"
+      color:"#8ff0bb"
+      font.pixelSize:11
+      font.bold:true
+     }
+    }
+    Rectangle {
+     Layout.fillWidth:true
+     implicitHeight:6
+     radius:3
+     color:"#2a2e3b"
+     Rectangle {
+      height:parent.height
+      radius:3
+      width:parent.width*Math.max(0.03,Math.min(1,r.updateRatio))
+      Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+      gradient:Gradient {
+       orientation:Gradient.Horizontal
+       GradientStop { position:0; color:"#8ff0bb" }
+       GradientStop { position:1; color:"#c1a0ff" }
+      }
+     }
+    }
+   }
+  }
   ColumnLayout{
-   id:pane;visible:(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open;opacity:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
+   id:pane;visible:!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open;opacity:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
    ColumnLayout{
     visible:!!r.stormMessage;Layout.fillWidth:true;spacing:6
     Note{text:r.stormMessage.startsWith("IDAP • ")?"DEFESA CIVIL":"ALERTA DE TEMPO";color:"#ff8b82";font.bold:true;font.letterSpacing:1.2}
