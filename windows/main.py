@@ -259,7 +259,9 @@ def main():
     view.widthChanged.connect(place)
     app.primaryScreenChanged.connect(place)
     place()
-    tray = QSystemTrayIcon(QIcon(str(ui / "music.svg")))
+    app_icon = QIcon(str(ui / "island-icon.svg"))
+    app.setWindowIcon(app_icon)
+    tray = QSystemTrayIcon(app_icon)
     menu = QMenu()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
 

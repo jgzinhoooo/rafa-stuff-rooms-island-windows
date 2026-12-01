@@ -1,3 +1,5 @@
+import sys
+from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -8,6 +10,14 @@ class ConfigApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Island Config")
+        ico = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / (
+            "windows/island.ico" if getattr(sys, "frozen", False) else "island.ico"
+        )
+        if ico.is_file():
+            try:
+                self.iconbitmap(str(ico))
+            except tk.TclError:
+                pass
         self.geometry("640x700")
         self.minsize(560, 640)
         self.configure(bg="#11131a")

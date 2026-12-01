@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import urllib.request
@@ -142,6 +143,14 @@ def install():
 
 app = tk.Tk()
 app.title("Island Installer")
+_ico = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / (
+    "windows/island.ico" if getattr(sys, "frozen", False) else "island.ico"
+)
+if _ico.is_file():
+    try:
+        app.iconbitmap(str(_ico))
+    except tk.TclError:
+        pass
 app.geometry("520x340")
 app.resizable(False, False)
 app.configure(bg="#11131a")
