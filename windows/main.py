@@ -145,12 +145,13 @@ async def monitor(bridge, stopping):
         bridge.updated.emit(dict(media=media,
                                  battery=round(battery.percent) if battery else 100,
                                  low=bool(battery and not battery.power_plugged and battery.percent <= 15)))
-        await asyncio.sleep(2)
+        await asyncio.sleep(1)
 
 
 def main():
     fmt = QSurfaceFormat.defaultFormat()
     fmt.setAlphaBufferSize(8)
+    fmt.setSwapInterval(1)
     QSurfaceFormat.setDefaultFormat(fmt)
     app = QApplication(sys.argv)
     app.setOrganizationName("Rafa Stuff Rooms")
@@ -206,7 +207,8 @@ def main():
             x = rect.x() + 24
         elif position == "top-right":
             x = rect.right() - view.width() - 24
-        view.setPosition(x, rect.y())
+        if view.x() != x or view.y() != rect.y():
+            view.setPosition(x, rect.y())
 
     view.widthChanged.connect(place)
     app.primaryScreenChanged.connect(place)

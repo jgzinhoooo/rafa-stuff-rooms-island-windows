@@ -24,7 +24,7 @@ Item {
  readonly property bool liveMedia:media && (!(s.media.length>0) || !Number.isSafeInteger(Math.round(s.media.length*1000000)) ||
     (s.media.position>=0 && s.media.position>s.media.length+2))
  function stamp(value){let sec=Math.max(0,Math.floor(value||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
- Timer{interval:1000;running:r.media&&!r.liveMedia&&r.s.media.playing===true&&r.s.media.position>=0;repeat:true;onTriggered:r.playhead=Math.min(r.s.media.length,r.playhead+1)}
+ Timer{interval:250;running:r.media&&!r.liveMedia&&r.s.media.playing===true&&r.s.media.position>=0;repeat:true;onTriggered:r.playhead=Math.min(r.s.media.length,r.playhead+0.25)}
  property bool ready:false
  property bool open:false
  property bool manualTools:false
@@ -350,11 +350,11 @@ Item {
  onOpenChanged:{if(!open)pregameControls=false;else if(closePhase)interruptClose()}
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
- Behavior on spread { NumberAnimation { duration: r.open ? 360 : 310; easing.type: Easing.InOutCubic } }
- Behavior on unfold { NumberAnimation { duration: r.open ? 470 : 235; easing.type: Easing.InOutCubic } }
+ Behavior on spread { NumberAnimation { duration: r.open ? 320 : 250; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
+ Behavior on unfold { NumberAnimation { duration: r.open ? 340 : 220; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
  property real heldWidth:152
  property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : summary ? (privacyLabel?280:246) : 20
- Behavior on baseWidth { NumberAnimation { duration: 270; easing.type: Easing.OutCubic } }
+ Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
  height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:summary?38:20)*(1-unfold)+((ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Component.onCompleted: reveal()
