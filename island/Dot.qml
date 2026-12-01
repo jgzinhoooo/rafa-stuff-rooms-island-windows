@@ -286,7 +286,13 @@ Item {
   const main=colors.dominant
   return main.hslSaturation<0.18 && colors.highlight.hslSaturation>0.3 ? colors.highlight : main
  }
- function shade(color,strength){return Qt.tint("#101117",Qt.rgba(color.r,color.g,color.b,strength))}
+ function shade(color,strength){
+  const h = color.hslHue < 0 ? 0 : color.hslHue
+  const s = Math.min(0.75, color.hslSaturation)
+  const l = Math.min(0.36, color.hslLightness)
+  const muted = Qt.hsla(h, s, l, 1)
+  return Qt.tint("#0d0e14", Qt.rgba(muted.r, muted.g, muted.b, Math.min(0.65, strength)))
+ }
  readonly property color homeInk:crestColor(homeColors,"#476271")
  readonly property color awayInk:crestColor(awayColors,"#725463")
  readonly property bool teamSkin:!!match && !stormMessage && !celebrating && !drawn && !notice
