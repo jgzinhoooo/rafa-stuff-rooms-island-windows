@@ -160,6 +160,7 @@ def _schedule_replace(install_dir, stage_dir, temp_dir, remote_version):
         "@echo off\n"
         "setlocal\n"
         "timeout /t 2 /nobreak >nul\n"
+        'taskkill /IM "Island.exe" /F >nul 2>nul\n'
         f'if exist "{backup}" rmdir /s /q "{backup}" >nul 2>nul\n'
         f'robocopy "{target}" "{backup}" /E /XD "app-icons" /R:3 /W:1 >nul\n'
         "if errorlevel 8 (\n"

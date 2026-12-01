@@ -284,7 +284,28 @@ async def monitor(bridge, stopping):
         await asyncio.sleep(1)
 
 
+_SINGLETON_MUTEX = None
+
+
+def _acquire_single_instance():
+    global _SINGLETON_MUTEX
+    if os.name != "nt":
+        return True
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel32.CreateMutexW(None, False, "Local\\RafaStuffRoomsIslandMutex")
+    if not handle:
+        return True
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(handle)
+        return False
+    _SINGLETON_MUTEX = handle
+    return True
+
+
 def main():
+    if "--smoke" not in sys.argv and not _acquire_single_instance():
+        return 0
     QQuickStyle.setStyle("Basic")
     fmt = QSurfaceFormat.defaultFormat()
     fmt.setAlphaBufferSize(8)
@@ -443,7 +464,8 @@ def main():
     tray.setContextMenu(menu)
     tray.setToolTip(f"Rafa Stuff Rooms • Island v{installed_version}")
     tray.activated.connect(lambda reason: bridge.act("config", "") if reason == QSystemTrayIcon.DoubleClick else None)
-    tray.show()
+    if "--smoke" not in sys.argv:
+        tray.show()
 
     last_config_mtime = CONFIG_PATH.stat().st_mtime if CONFIG_PATH.exists() else 0
 
@@ -482,6 +504,7 @@ def main():
                          daemon=True).start()
     result = app.exec()
     stopping.set()
+    tray.hide()
     return result
 
 
