@@ -76,19 +76,46 @@ def download_package():
             raise
 
 
+def _create_lnk(shortcut_path, target_path, working_dir):
+    ps = (
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('"
+        + str(shortcut_path).replace("'", "''")
+        + "'); "
+        "$s.TargetPath = '"
+        + str(target_path).replace("'", "''")
+        + "'; "
+        "$s.WorkingDirectory = '"
+        + str(working_dir).replace("'", "''")
+        + "'; "
+        "$s.IconLocation = '"
+        + str(target_path).replace("'", "''")
+        + ",0'; "
+        "$s.Save()"
+    )
+    subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        check=False,
+    )
+
+
 def create_shortcuts():
     start_menu = (
         Path(os.environ.get("APPDATA", Path.home()))
         / "Microsoft/Windows/Start Menu/Programs/Rafa Stuff Rooms"
     )
     start_menu.mkdir(parents=True, exist_ok=True)
+    for old in ("Island.exe", "Island Config.exe"):
+        old_path = start_menu / old
+        if old_path.exists():
+            old_path.unlink(missing_ok=True)
 
     island_exe = INSTALL_DIR / "Island.exe"
     config_exe = INSTALL_DIR / "Island Config.exe"
     if island_exe.exists():
-        shutil.copy2(island_exe, start_menu / "Island.exe")
+        _create_lnk(start_menu / "Island.lnk", island_exe, INSTALL_DIR)
     if config_exe.exists():
-        shutil.copy2(config_exe, start_menu / "Island Config.exe")
+        _create_lnk(start_menu / "Island Config.lnk", config_exe, INSTALL_DIR)
 
     config_cmd = INSTALL_DIR / "Island-Config.cmd"
     island_cmd = INSTALL_DIR / "Iniciar-Windows.cmd"
