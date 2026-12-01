@@ -1,9 +1,13 @@
 import json
 import os
+import sys
 from pathlib import Path
 
 APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / "Rafa Stuff Rooms" / "Island"
+INSTALL_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Rafa Stuff Rooms" / "Island"
 CONFIG_PATH = APP_DIR / "config.json"
+RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_VALUE_NAME = "RafaStuffRoomsIsland"
 
 DEFAULT_CONFIG = {
     "teams": ["Barcelona", "Flamengo"],
@@ -38,3 +42,43 @@ def save_config(config):
     merged = _merge(DEFAULT_CONFIG, config)
     CONFIG_PATH.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
     return merged
+
+
+def _startup_command():
+    installed_exe = INSTALL_DIR / "Island.exe"
+    if installed_exe.is_file():
+        return f'"{installed_exe}"'
+    if getattr(sys, "frozen", False):
+        return f'"{Path(sys.executable).with_name("Island.exe")}"'
+    main_py = Path(__file__).resolve().with_name("main.py")
+    return f'"{sys.executable}" "{main_py}"'
+
+
+def is_startup_enabled():
+    if os.name != "nt":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ) as key:
+            value, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
+            return bool(str(value).strip())
+    except OSError:
+        return False
+
+
+def set_startup_enabled(enabled):
+    if os.name != "nt":
+        return False
+    import winreg
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH) as key:
+            if enabled:
+                winreg.SetValueEx(key, RUN_VALUE_NAME, 0, winreg.REG_SZ, _startup_command())
+            else:
+                try:
+                    winreg.DeleteValue(key, RUN_VALUE_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except OSError:
+        return False

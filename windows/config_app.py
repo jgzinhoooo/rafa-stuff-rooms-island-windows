@@ -1,17 +1,19 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from config import load_config, save_config
+from config import is_startup_enabled, load_config, save_config, set_startup_enabled
 
 
 class ConfigApp(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Island Config")
-        self.geometry("620x660")
-        self.minsize(560, 600)
+        self.geometry("640x700")
+        self.minsize(560, 640)
         self.configure(bg="#11131a")
         self.config_data = load_config()
+        if is_startup_enabled():
+            self.config_data["appearance"]["start_with_windows"] = True
         self._build()
 
     def _label(self, parent, text):
@@ -96,15 +98,30 @@ class ConfigApp(tk.Tk):
         data["updates"]["auto_update"] = self.auto_update.get()
         data["updates"]["force_update"] = self.force_update.get()
         save_config(data)
+        startup_ok = set_startup_enabled(self.startup.get())
+        if not startup_ok and self.startup.get():
+            messagebox.showwarning(
+                "Island Config",
+                "Preferências salvas, mas não foi possível registrar a inicialização automática no Windows.",
+            )
+            return
         messagebox.showinfo("Island Config", "Preferências salvas com sucesso.")
 
     def _reset(self):
         from config import DEFAULT_CONFIG
         data = save_config(DEFAULT_CONFIG)
+        set_startup_enabled(data["appearance"].get("start_with_windows", False))
         self.teams.delete(0, tk.END)
         self.teams.insert(0, ", ".join(data["teams"]))
         self.competitions.delete(0, tk.END)
         self.competitions.insert(0, ", ".join(data["competitions"]))
+        for key, var in self.alert_vars.items():
+            var.set(data["alerts"].get(key, True))
+        self.position.set(data["appearance"].get("position", "top-center"))
+        self.compact.set(data["appearance"].get("compact", False))
+        self.startup.set(data["appearance"].get("start_with_windows", False))
+        self.auto_update.set(data["updates"].get("auto_update", True))
+        self.force_update.set(data["updates"].get("force_update", False))
         messagebox.showinfo("Island Config", "Preferências restauradas.")
 
 

@@ -16,7 +16,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
-from config import APP_DIR, load_config
+from config import APP_DIR, CONFIG_PATH, is_startup_enabled, load_config, save_config, set_startup_enabled
 from updater import check_for_update
 
 if getattr(sys, "frozen", False):
@@ -202,6 +202,8 @@ def main():
     app.setApplicationName("Island")
     app.setQuitOnLastWindowClosed(False)
     settings = load_config()
+    if settings.get("appearance", {}).get("start_with_windows", False):
+        set_startup_enabled(True)
     ui = Path(sys.argv[sys.argv.index("--ui-dir") + 1]) / "island"
     shutil.copytree(RESOURCE_ROOT / "island", ui)
     dot = ui / "Dot.qml"
@@ -261,6 +263,20 @@ def main():
     menu = QMenu()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
 
+    startup_action = menu.addAction("Iniciar com o Windows")
+    startup_action.setCheckable(True)
+    startup_action.setChecked(is_startup_enabled() or bool(settings.get("appearance", {}).get("start_with_windows", False)))
+
+    def toggle_startup(checked):
+        set_startup_enabled(checked)
+        current = load_config()
+        current["appearance"]["start_with_windows"] = bool(checked)
+        save_config(current)
+        settings.clear()
+        settings.update(current)
+
+    startup_action.toggled.connect(toggle_startup)
+
     def trigger_all_previews():
         bridge.preview.emit()
         bridge.storm.emit("preview:card-review")
@@ -276,7 +292,31 @@ def main():
     menu.addAction("Sair", app.quit)
     tray.setContextMenu(menu)
     tray.setToolTip("Rafa Stuff Rooms • Island")
+    tray.activated.connect(lambda reason: bridge.act("config", "") if reason == QSystemTrayIcon.DoubleClick else None)
     tray.show()
+
+    last_config_mtime = CONFIG_PATH.stat().st_mtime if CONFIG_PATH.exists() else 0
+
+    def reload_if_changed():
+        nonlocal last_config_mtime
+        if not CONFIG_PATH.exists():
+            return
+        mtime = CONFIG_PATH.stat().st_mtime
+        if mtime == last_config_mtime:
+            return
+        last_config_mtime = mtime
+        updated = load_config()
+        settings.clear()
+        settings.update(updated)
+        view.rootContext().setContextProperty("islandConfig", settings)
+        startup_action.blockSignals(True)
+        startup_action.setChecked(is_startup_enabled() or bool(settings.get("appearance", {}).get("start_with_windows", False)))
+        startup_action.blockSignals(False)
+        place()
+
+    config_timer = QTimer()
+    config_timer.timeout.connect(reload_if_changed)
+    config_timer.start(2000)
     stopping = threading.Event()
     if "--smoke" in sys.argv:
         QTimer.singleShot(100, bridge.preview.emit)
