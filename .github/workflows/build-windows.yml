@@ -33,7 +33,7 @@ jobs:
       - name: Compilar aplicativos
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name "Island" --paths windows --add-data "island;island" --add-data "windows/compat;windows/compat" --add-data "windows/DiscordRing.qml;windows" --add-data "version.json;." --hidden-import winsdk.windows.media.control windows/main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name "Island" --paths windows --add-data "island;island" --add-data "windows/compat;windows/compat" --add-data "windows/DiscordRing.qml;windows" --add-data "version.json;." --hidden-import winsdk.windows.media.control --hidden-import winsdk.windows.storage.streams windows/main.py
           pyinstaller --noconfirm --clean --onefile --windowed --name "Island Installer" windows/installer.py
           pyinstaller --noconfirm --clean --onefile --windowed --name "Island Config" --paths windows windows/config_app.py
 

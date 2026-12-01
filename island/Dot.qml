@@ -459,6 +459,16 @@ Item {
   background: Rectangle {radius:14;color:k.down?"#485064":k.hovered?"#353846":"#202127"}
   onClicked:islandBridge.act(commandName,r.s.media.service||"")
  }
+ component GhostButton: ToolButton {
+  id: gb
+  implicitWidth: 30
+  implicitHeight: 30
+  hoverEnabled: true
+  background: Rectangle {
+   radius: width / 2
+   color: gb.down ? Qt.rgba(1, 1, 1, 0.18) : gb.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
+  }
+ }
  Rectangle{
   y:7;width:parent.width;height:parent.height-7;radius:Math.min(height/2,20);clip:true
   gradient:Gradient {
@@ -507,7 +517,7 @@ Item {
     Note {font.pixelSize:11;color:"#bfc6ce";text:r.matchClock}
    }
    Note{visible:r.privacyOnly||!r.match||!!r.notice;text:r.fadingText||r.summary;Layout.fillWidth:true;Layout.minimumWidth:0}
-   ToolButton {
+   GhostButton {
     visible: !r.privacyOnly && r.media && !r.match
     Accessible.name: r.s.media.playing ? "Pausar" : "Continuar"
     contentItem: VectorIcon {
@@ -534,10 +544,16 @@ Item {
    }
    Note{text:(r.spotlight?.weather?.temp??"")+" °C";font.pixelSize:29;font.bold:true}
   }
-  ToolButton {
+  GhostButton {
    x:12;y:6;z:3;width:32;height:30
    visible:r.open && !!r.pregame && !r.stormMessage && !r.ringing && r.unfold>0.7
-   icon.name:r.pregameControls?"go-previous-symbolic":"go-next-symbolic"
+   contentItem: Text {
+    text: r.pregameControls ? "‹" : "›"
+    color: "#e4dcee"
+    font.pixelSize: 18
+    horizontalAlignment: Text.AlignHCenter
+    verticalAlignment: Text.AlignVCenter
+   }
    Accessible.name:r.pregameControls?"Voltar ao pré-jogo":"Mostrar controles"
    ToolTip.visible:hovered;ToolTip.text:Accessible.name
    onClicked:{
@@ -601,7 +617,7 @@ Item {
      Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:r.s.call?"DISCORD":r.playerView?"MÍDIA":"ABACATÃO";font.letterSpacing:1.3}
      Note{Layout.fillWidth:true;font.pixelSize:17;font.bold:true;text:r.notice||(r.s.call?"Microfone ativo":r.playerView?(r.s.media.playing?"Tocando agora":"Reprodução pausada"):r.s.low?"Bateria fraca":r.s.mute?"Som silenciado":"Controles rápidos")}
     }
-    ToolButton {
+    GhostButton {
      visible: r.media
      Accessible.name: "Abrir player"
      contentItem: VectorIcon {
@@ -611,7 +627,17 @@ Item {
      }
      onClicked: r.manualTools = false
     }
-    ToolButton{text:"×";Accessible.name:"Recolher ilha";onClicked:r.open=false}
+    GhostButton {
+     Accessible.name: "Recolher ilha"
+     contentItem: Text {
+      text: "×"
+      color: "#e4dcee"
+      font.pixelSize: 18
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+     }
+     onClicked: r.open = false
+    }
    }
    Note{visible:!r.playerView&&(!!r.s.phones||r.s.audio===true||r.s.screen===true);Layout.fillWidth:true;text:[r.s.phones,r.s.audio?"Microfone ativo":"",r.s.screen?"Captura de tela":""].filter(Boolean).join("  ·  ")}
    RowLayout{visible:r.playerView;Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}

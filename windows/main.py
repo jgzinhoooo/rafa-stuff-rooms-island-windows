@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -14,7 +15,7 @@ from PySide6.QtQuick import QQuickView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
-from config import load_config
+from config import APP_DIR, load_config
 from updater import check_for_update
 
 if getattr(sys, "frozen", False):
@@ -94,9 +95,33 @@ async def control(command, player):
         pass
 
 
+async def _read_thumbnail(props, art_path):
+    from winsdk.windows.storage.streams import DataReader
+    thumb = getattr(props, "thumbnail", None)
+    if not thumb:
+        return ""
+    try:
+        stream = await thumb.open_read_async()
+        size = int(stream.size)
+        if size <= 0 or size > 8 * 1024 * 1024:
+            return ""
+        reader = DataReader(stream.get_input_stream_at(0))
+        await reader.load_async(size)
+        buf = bytearray(size)
+        reader.read_bytes(buf)
+        art_path.parent.mkdir(parents=True, exist_ok=True)
+        art_path.write_bytes(bytes(buf))
+        return art_path.resolve().as_uri()
+    except (OSError, RuntimeError, ValueError):
+        return ""
+
+
 async def monitor(bridge, stopping):
     import psutil
     from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+    art_dir = APP_DIR / "media-art"
+    last_track = ""
+    last_art = ""
     while not stopping.is_set():
         media = {}
         try:
@@ -104,8 +129,13 @@ async def monitor(bridge, stopping):
             if session:
                 props = await session.try_get_media_properties_async()
                 clock = session.get_timeline_properties()
+                track_key = f"{session.source_app_user_model_id}|{props.title}|{props.artist}"
+                if track_key != last_track or not last_art:
+                    digest = hashlib.sha256(track_key.encode("utf-8", errors="ignore")).hexdigest()[:16]
+                    last_art = await _read_thumbnail(props, art_dir / f"{digest}.img")
+                    last_track = track_key
                 media = dict(service=session.source_app_user_model_id, title=props.title,
-                             artist=props.artist,
+                             artist=props.artist, art=last_art,
                              playing=int(session.get_playback_info().playback_status) == 4,
                              length=clock.end_time.total_seconds(),
                              position=clock.position.total_seconds())
