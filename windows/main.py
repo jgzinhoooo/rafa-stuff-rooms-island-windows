@@ -449,6 +449,9 @@ def main():
     apply_update_action.triggered.connect(start_update_install)
 
     def on_update_found(ver):
+        if str(ver).lstrip("vV") == str(installed_version).lstrip("vV") and not settings.get("updates", {}).get("force_update", False):
+            apply_update_action.setVisible(False)
+            return
         apply_update_action.setText(f"Atualizar para v{ver} agora")
         apply_update_action.setVisible(True)
 

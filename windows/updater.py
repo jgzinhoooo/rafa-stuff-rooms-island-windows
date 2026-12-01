@@ -11,7 +11,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from config import APP_DIR, load_config, save_config
+from config import APP_DIR, get_installed_version, load_config, save_config
 
 REPO = "jgzinhoooo/rafa-stuff-rooms-island-windows"
 RELEASE_API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
@@ -25,11 +25,21 @@ def _version_key(value):
 
 
 def _current_version(resource_root):
-    try:
-        data = json.loads((resource_root / "version.json").read_text(encoding="utf-8"))
-        return str(data.get("version", "0.0.0"))
-    except (OSError, ValueError, TypeError):
-        return "0.0.0"
+    best = (0,)
+    best_str = "0.0.0"
+    for candidate in (resource_root / "version.json",):
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+            ver = str(data.get("version", "0.0.0"))
+            if _version_key(ver) > best:
+                best = _version_key(ver)
+                best_str = ver
+        except (OSError, ValueError, TypeError):
+            pass
+    installed = get_installed_version()
+    if _version_key(installed) > best:
+        return installed
+    return best_str
 
 
 def _log(message):
