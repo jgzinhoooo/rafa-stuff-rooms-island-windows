@@ -44,6 +44,24 @@ def save_config(config):
     return merged
 
 
+def get_installed_version():
+    candidates = [
+        INSTALL_DIR / "version.json",
+        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "version.json",
+        Path(__file__).resolve().parent.parent / "version.json",
+    ]
+    for path in candidates:
+        try:
+            if path.is_file():
+                data = json.loads(path.read_text(encoding="utf-8"))
+                ver = str(data.get("version", "")).strip()
+                if ver:
+                    return ver
+        except (OSError, ValueError, TypeError):
+            pass
+    return "0.0.0"
+
+
 def _startup_command():
     installed_exe = INSTALL_DIR / "Island.exe"
     if installed_exe.is_file():

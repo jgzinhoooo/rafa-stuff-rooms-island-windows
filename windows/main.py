@@ -16,7 +16,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
-from config import APP_DIR, CONFIG_PATH, is_startup_enabled, load_config, save_config, set_startup_enabled
+from config import APP_DIR, CONFIG_PATH, get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
 from updater import check_for_update
 
 if getattr(sys, "frozen", False):
@@ -238,8 +238,10 @@ def main():
     view.setColor(QColor("transparent"))
     view.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
                   Qt.WindowDoesNotAcceptFocus)
+    installed_version = get_installed_version()
     view.rootContext().setContextProperty("islandBridge", bridge)
     view.rootContext().setContextProperty("islandConfig", settings)
+    view.rootContext().setContextProperty("islandVersion", installed_version)
     view.setResizeMode(QQuickView.SizeViewToRootObject)
     view.setSource(QUrl.fromLocalFile(str(dot)))
     if not view.rootObject():
@@ -285,6 +287,9 @@ def main():
     app.setWindowIcon(app_icon)
     tray = QSystemTrayIcon(app_icon)
     menu = QMenu()
+    ver_action = menu.addAction(f"Versão instalada: v{installed_version}")
+    ver_action.setEnabled(False)
+    menu.addSeparator()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
 
     startup_action = menu.addAction("Iniciar com o Windows")
@@ -338,7 +343,7 @@ def main():
     menu.addAction("Verificar atualizações agora", trigger_update_check)
     menu.addAction("Sair", app.quit)
     tray.setContextMenu(menu)
-    tray.setToolTip("Rafa Stuff Rooms • Island")
+    tray.setToolTip(f"Rafa Stuff Rooms • Island v{installed_version}")
     tray.activated.connect(lambda reason: bridge.act("config", "") if reason == QSystemTrayIcon.DoubleClick else None)
     tray.show()
 

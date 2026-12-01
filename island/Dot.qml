@@ -727,7 +727,7 @@ Item {
      Note{anchors.centerIn:parent;text:r.s.battery>=0?r.s.battery+"":"—";font.bold:true}
     }
     ColumnLayout{Layout.fillWidth:true;spacing:2
-     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:r.s.call?"DISCORD":r.playerView?"MÍDIA":"ABACATÃO";font.letterSpacing:1.3}
+     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":"ABACATÃO")+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
      Note{Layout.fillWidth:true;font.pixelSize:17;font.bold:true;text:r.notice||(r.s.call?"Microfone ativo":r.playerView?(r.s.media.playing?"Tocando agora":"Reprodução pausada"):r.s.low?"Bateria fraca":r.s.mute?"Som silenciado":"Controles rápidos")}
     }
     GhostButton {

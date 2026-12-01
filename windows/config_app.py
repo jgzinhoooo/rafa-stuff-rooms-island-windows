@@ -3,7 +3,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from config import is_startup_enabled, load_config, save_config, set_startup_enabled
+from config import get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
 
 
 class ConfigApp(tk.Tk):
@@ -53,13 +53,24 @@ class ConfigApp(tk.Tk):
         # Pinned header
         header = tk.Frame(self, bg="#11131a")
         header.pack(fill="x", padx=28, pady=(20, 8))
+        title_row = tk.Frame(header, bg="#11131a")
+        title_row.pack(fill="x")
         tk.Label(
-            header,
+            title_row,
             text="Island Config",
             fg="#8ff0bb",
             bg="#11131a",
             font=("Segoe UI", 22, "bold"),
-        ).pack(anchor="w")
+        ).pack(side="left")
+        tk.Label(
+            title_row,
+            text=f"v{get_installed_version()}",
+            fg="#8ff0bb",
+            bg="#1b2230",
+            font=("Segoe UI", 9, "bold"),
+            padx=10,
+            pady=3,
+        ).pack(side="right", pady=6)
         tk.Label(
             header,
             text="Personalize sua ilha, alertas, inicialização e atualizações.",

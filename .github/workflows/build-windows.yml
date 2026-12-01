@@ -35,7 +35,7 @@ jobs:
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name "Island" --icon windows/island.ico --paths windows --add-data "island;island" --add-data "windows/compat;windows/compat" --add-data "windows/DiscordRing.qml;windows" --add-data "version.json;." --hidden-import winsdk.windows.media --hidden-import winsdk.windows.media.control --hidden-import winsdk.windows.storage.streams --hidden-import PySide6.QtQuickControls2 windows/main.py
           pyinstaller --noconfirm --clean --onefile --windowed --name "Island Installer" --icon windows/island.ico --add-data "windows/island.ico;windows" windows/installer.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name "Island Config" --icon windows/island.ico --paths windows --add-data "windows/island.ico;windows" windows/config_app.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name "Island Config" --icon windows/island.ico --paths windows --add-data "windows/island.ico;windows" --add-data "version.json;." windows/config_app.py
 
       - name: Montar pacote
         shell: pwsh
