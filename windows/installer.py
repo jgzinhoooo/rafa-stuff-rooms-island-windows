@@ -3,6 +3,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -112,22 +113,31 @@ def launch_installed_app():
         subprocess.Popen(["cmd.exe", "/c", str(fallback)], cwd=str(INSTALL_DIR))
 
 
+def _on_install_success():
+    status_label.config(text="Instalado com sucesso! Iniciando a Island...", fg="#8ff0bb")
+    launch_installed_app()
+    app.after(600, app.destroy)
+
+
+def _on_install_error(exc):
+    status_label.config(text="Falha na instalação. Tente novamente.", fg="#ff7b7b")
+    install_button.config(state="normal", text="Tentar novamente")
+    messagebox.showerror("Island Installer", f"Não foi possível instalar:\n\n{exc}")
+
+
 def install():
-    try:
-        install_button.config(state="disabled", text="Baixando...")
-        app.update_idletasks()
-        download_package()
-        create_shortcuts()
-        messagebox.showinfo(
-            "Island Installer",
-            "Island instalada com sucesso!\n\n"
-            "A Island será aberta agora e também foi adicionada ao menu Iniciar.",
-        )
-        launch_installed_app()
-    except Exception as exc:
-        messagebox.showerror("Island Installer", f"Não foi possível instalar:\n\n{exc}")
-    finally:
-        install_button.config(state="normal", text="Instalar / atualizar")
+    install_button.config(state="disabled", text="Instalando...")
+    status_label.config(text="Baixando e instalando a versão mais recente...", fg="#d9dee8")
+
+    def worker():
+        try:
+            download_package()
+            create_shortcuts()
+            app.after(0, _on_install_success)
+        except Exception as exc:
+            app.after(0, lambda err=exc: _on_install_error(err))
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 app = tk.Tk()
@@ -149,13 +159,14 @@ tk.Label(
     bg="#11131a",
     font=("Segoe UI", 11),
 ).pack()
-tk.Label(
+status_label = tk.Label(
     app,
-    text="A Island e o Island Config serão instalados automaticamente.",
+    text="Preparando instalação automática...",
     fg="#9da4b3",
     bg="#11131a",
     font=("Segoe UI", 9),
-).pack(pady=(6, 30))
+)
+status_label.pack(pady=(6, 30))
 install_button = tk.Button(
     app,
     text="Instalar / atualizar",
@@ -178,4 +189,5 @@ tk.Button(
     padx=20,
     pady=9,
 ).pack(pady=12)
+app.after(200, install)
 app.mainloop()
