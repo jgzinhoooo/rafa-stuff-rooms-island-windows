@@ -193,6 +193,8 @@ def _query_bluetooth_batteries():
         "$seen = @{}; $res = @()\n"
         "$devs = Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'BTH*' }\n"
         "foreach ($d in $devs) {\n"
+        "  $conn = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'\n"
+        "  if (-not $conn -or $conn.Data -ne $true) { continue }\n"
         "  $bat = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'\n"
         "  if ($bat -and $null -ne $bat.Data) {\n"
         "    $name = [string]$d.FriendlyName\n"

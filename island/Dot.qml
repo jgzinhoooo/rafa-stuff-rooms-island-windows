@@ -540,6 +540,7 @@ Item {
    if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
+   if(r.deviceIndex >= r.deviceList.length){r.deviceIndex=0}
    if(!deviceSwapAnim.running && r.activeDevice){r.displayedCharge=Number(r.activeDevice.battery ?? 100)}
   }
  }
