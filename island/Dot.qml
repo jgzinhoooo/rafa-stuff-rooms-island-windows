@@ -35,6 +35,60 @@ Item {
  property string stormMessage:""
  property string availableUpdate:""
  property bool updatingActive:false
+ readonly property var deviceList: (r.s.devices && r.s.devices.length) ? r.s.devices : [{name:"Computador", battery:(r.s.battery>=0?r.s.battery:100), kind:"pc"}]
+ property int deviceIndex: 0
+ readonly property var activeDevice: deviceList[deviceIndex % Math.max(1, deviceList.length)]
+ property real displayedCharge: activeDevice ? Number(activeDevice.battery ?? 100) : 100
+ property real deviceTextY: 0
+ property real deviceTextOpacity: 1
+ onPlayerViewChanged: {
+  if (open && playerView) musicReturnTimer.restart()
+  else musicReturnTimer.stop()
+ }
+ onOpenChanged: {
+  if (!open) { pregameControls = false; musicReturnTimer.stop() }
+  else {
+   if (closePhase) interruptClose()
+   if (playerView) musicReturnTimer.restart()
+  }
+ }
+ Timer {
+  id: musicReturnTimer
+  interval: 5000
+  onTriggered: if (r.open && r.playerView && !seekTrackWrap.dragging) r.manualTools = true
+ }
+ Timer {
+  id: deviceCycleTimer
+  interval: 4200
+  repeat: true
+  running: r.open && !r.playerView && r.deviceList.length > 1 && !r.updatingActive
+  onTriggered: deviceSwapAnim.restart()
+ }
+ SequentialAnimation {
+  id: deviceSwapAnim
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "deviceTextY"; to: 14; duration: 180; easing.type: Easing.InCubic }
+   NumberAnimation { target: r; property: "deviceTextOpacity"; to: 0; duration: 180; easing.type: Easing.InCubic }
+  }
+  ScriptAction {
+   script: {
+    r.deviceIndex = (r.deviceIndex + 1) % Math.max(1, r.deviceList.length)
+    r.displayedCharge = 0
+    r.deviceTextY = -12
+   }
+  }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "deviceTextY"; to: 0; duration: 240; easing.type: Easing.OutCubic }
+   NumberAnimation { target: r; property: "deviceTextOpacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+  }
+  NumberAnimation {
+   target: r
+   property: "displayedCharge"
+   to: r.activeDevice ? Number(r.activeDevice.battery ?? 100) : 100
+   duration: 680
+   easing.type: Easing.OutQuint
+  }
+ }
  property real updateRatio:0
  property string updateVersion:""
  property string updateStage:"download"
@@ -367,7 +421,7 @@ Item {
     }
     ScriptAction {script:{r.closePhase=4;resumeCompact.restart()}}
  }
- onOpenChanged:{if(!open)pregameControls=false;else if(closePhase)interruptClose()}
+ // onOpenChanged handled above with musicReturnTimer
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
  Behavior on spread { NumberAnimation { duration: r.open ? 320 : 250; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
@@ -484,7 +538,9 @@ Item {
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
    if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=false
    if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
-   r.playhead=Math.max(0,v.media.position||0);r.s=v;r.ready=true
+   if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
+   r.s=v;r.ready=true
+   if(!deviceSwapAnim.running && r.activeDevice){r.displayedCharge=Number(r.activeDevice.battery ?? 100)}
   }
  }
  component Note: Text{color:"#e9eaf0";font.pixelSize:13;elide:Text.ElideRight;textFormat:Text.PlainText}
@@ -723,27 +779,53 @@ Item {
     Note{text:r.stormMessage.startsWith("IDAP • ")?"Defesa Civil • IDAP":r.stormMessage.startsWith("INMET • ")?"INMET via RadarMeteorológico":"Open-Meteo";color:"#bbc0c8"}
    }
    RowLayout {
-    visible:!r.playerView;Layout.fillWidth:true;spacing:12
+    Layout.fillWidth:true;spacing:12
     Rectangle {
+     visible:!r.playerView
      width:42;height:42;radius:21;color:"#191d23"
-     Canvas { id:ring;anchors.fill:parent;property int charge:r.s.battery||0;onChargeChanged:requestPaint();property color ink:r.accent;onInkChanged:requestPaint()
-      onPaint:{let c=getContext("2d");c.reset();c.lineWidth=3;c.strokeStyle="#383a42";c.beginPath();c.arc(21,21,17,0,Math.PI*2);c.stroke();c.strokeStyle=ink;c.beginPath();c.arc(21,21,17,-Math.PI/2,-Math.PI/2+Math.PI*2*charge/100);c.stroke()}
+     Canvas { id:ring;anchors.fill:parent;property real charge:r.displayedCharge;onChargeChanged:requestPaint();property color ink:r.accent;onInkChanged:requestPaint()
+      onPaint:{let c=getContext("2d");c.reset();c.lineWidth=3;c.strokeStyle="#383a42";c.beginPath();c.arc(21,21,17,0,Math.PI*2);c.stroke();c.strokeStyle=ink;c.beginPath();c.arc(21,21,17,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.max(0,Math.min(100,charge))/100);c.stroke()}
      }
-     Note{anchors.centerIn:parent;text:r.s.battery>=0?r.s.battery+"":"—";font.bold:true}
+     Note{anchors.centerIn:parent;text:Math.round(r.displayedCharge)+"";font.bold:true}
     }
     ColumnLayout{Layout.fillWidth:true;spacing:2
-     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":"ABACATÃO")+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
-     Note{Layout.fillWidth:true;font.pixelSize:17;font.bold:true;text:r.notice||(r.s.call?"Microfone ativo":r.playerView?(r.s.media.playing?"Tocando agora":"Reprodução pausada"):r.s.low?"Bateria fraca":r.s.mute?"Som silenciado":"Controles rápidos")}
+     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":(r.activeDevice?.kind==="bt"?"BLUETOOTH":"ABACATÃO"))+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
+     Item {
+      Layout.fillWidth: true
+      implicitHeight: headerTitle.implicitHeight
+      clip: true
+      Note {
+       id: headerTitle
+       width: parent.width
+       y: r.playerView ? 0 : r.deviceTextY
+       opacity: r.playerView ? 1 : r.deviceTextOpacity
+       font.pixelSize: 17
+       font.bold: true
+       text: r.notice || (r.s.call ? "Microfone ativo" : r.playerView ? (r.s.media.playing ? "Tocando agora" : "Reprodução pausada") : r.s.low ? "Bateria fraca" : r.s.mute ? "Som silenciado" : (r.activeDevice?.kind === "bt" ? r.activeDevice.name : "Controles rápidos"))
+      }
+     }
     }
     GhostButton {
-     visible: r.media
+     visible: r.media && !r.playerView
      Accessible.name: "Abrir player"
      contentItem: VectorIcon {
       name: "music-note"
       width: 18
       height: 18
      }
-     onClicked: r.manualTools = false
+     onClicked: { r.manualTools = false; musicReturnTimer.restart() }
+    }
+    GhostButton {
+     visible: r.playerView
+     Accessible.name: "Voltar aos controles"
+     contentItem: Text {
+      text: "‹"
+      color: "#e4dcee"
+      font.pixelSize: 18
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+     }
+     onClicked: r.manualTools = true
     }
     GhostButton {
      Accessible.name: "Recolher ilha"

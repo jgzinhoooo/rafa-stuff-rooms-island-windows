@@ -1,5 +1,7 @@
 import asyncio
+import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -182,12 +184,67 @@ async def _read_thumbnail(props, art_path):
         return ""
 
 
+def _query_bluetooth_batteries():
+    if os.name != "nt":
+        return []
+    ps_script = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
+        "$ErrorActionPreference = 'SilentlyContinue'\n"
+        "$seen = @{}; $res = @()\n"
+        "$devs = Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'BTH*' }\n"
+        "foreach ($d in $devs) {\n"
+        "  $bat = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'\n"
+        "  if ($bat -and $null -ne $bat.Data) {\n"
+        "    $name = [string]$d.FriendlyName\n"
+        "    if ([string]::IsNullOrWhiteSpace($name)) { continue }\n"
+        "    $name = $name -replace '\\s+Hands-Free.*$', '' -replace '\\s+Stereo$', ''\n"
+        "    $key = $name.ToLowerInvariant()\n"
+        "    if ($seen.ContainsKey($key)) { continue }\n"
+        "    $seen[$key] = $true\n"
+        "    $pct = [Math]::Max(0, [Math]::Min(100, [int]$bat.Data))\n"
+        "    $res += [PSCustomObject]@{ name = $name; battery = $pct; kind = 'bt' }\n"
+        "  }\n"
+        "}\n"
+        "if ($res.Count -eq 0) { '[]' } else { $res | ConvertTo-Json -Compress }\n"
+    )
+    encoded = base64.b64encode(ps_script.encode("utf-16-le")).decode("ascii")
+    try:
+        out = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=8,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        data = json.loads(out.stdout.strip() or "[]")
+        if isinstance(data, dict):
+            data = [data]
+        return [d for d in data if isinstance(d, dict) and d.get("name")]
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+
+
 async def monitor(bridge, stopping):
     import psutil
     from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     art_dir = APP_DIR / "media-art"
     last_track = ""
     last_art = ""
+    bt_lock = threading.Lock()
+    bt_devices = []
+
+    def bt_worker():
+        nonlocal bt_devices
+        while not stopping.is_set():
+            found = _query_bluetooth_batteries()
+            with bt_lock:
+                bt_devices = found
+            stopping.wait(8)
+
+    threading.Thread(target=bt_worker, daemon=True).start()
+
     while not stopping.is_set():
         media = {}
         try:
@@ -212,8 +269,15 @@ async def monitor(bridge, stopping):
         except (OSError, RuntimeError):
             pass
         battery = psutil.sensors_battery()
+        pc_pct = round(battery.percent) if battery else 100
+        with bt_lock:
+            current_bt = list(bt_devices)
+        devices = ([{"name": "Computador", "battery": pc_pct, "kind": "pc"}] if battery else []) + current_bt
+        if not devices:
+            devices = [{"name": "Computador", "battery": pc_pct, "kind": "pc"}]
         bridge.updated.emit(dict(media=media,
-                                 battery=round(battery.percent) if battery else 100,
+                                 battery=pc_pct,
+                                 devices=devices,
                                  low=bool(battery and not battery.power_plugged and battery.percent <= 15)))
         await asyncio.sleep(1)
 
