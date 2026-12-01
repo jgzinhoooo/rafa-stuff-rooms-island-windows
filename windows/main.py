@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
 from config import APP_DIR, CONFIG_PATH, get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
-from updater import check_for_update
+from updater import check_available_update, check_for_update
 
 if getattr(sys, "frozen", False):
     RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
@@ -32,12 +32,14 @@ class Bridge(QObject):
     # Without declaring it, QQuickView fails while loading Dot.qml on Windows.
     appsChanged = Signal("QVariantList")
     updated = Signal("QVariantMap")
+    updateAvailable = Signal(str)
     updateProgress = Signal("QVariantMap")
     updateFinished = Signal()
     focused = Signal(bool)
     storm = Signal(str)
     preview = Signal()
     unlocked = Signal()
+    on_apply_update = None
 
     @Slot(str, str)
     def act(self, command, player):
@@ -53,6 +55,9 @@ class Bridge(QObject):
                 subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe"))])
             else:
                 subprocess.Popen([sys.executable, str(HERE / "config_app.py")])
+        elif command == "apply_update":
+            if self.on_apply_update:
+                self.on_apply_update()
         elif command == "open_player" and player:
             _focus_player_app(player)
         elif player and command in ("Next", "Previous", "PlayPause", "loop"):
@@ -320,8 +325,10 @@ def main():
     previews_menu.addAction("Tela de atualização (Updating...)", lambda: bridge.storm.emit("preview:updating"))
 
     update_lock = threading.Lock()
+    apply_update_action = menu.addAction("Atualizar agora")
+    apply_update_action.setVisible(False)
 
-    def trigger_update_check():
+    def start_update_install():
         if "--smoke" in sys.argv:
             return
         if not update_lock.acquire(blocking=False):
@@ -334,6 +341,31 @@ def main():
                     bridge.updateProgress.emit(payload)
                 if check_for_update(RESOURCE_ROOT, install_dir, progress_cb=on_progress):
                     bridge.updateFinished.emit()
+            finally:
+                update_lock.release()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    bridge.on_apply_update = start_update_install
+    apply_update_action.triggered.connect(start_update_install)
+
+    def on_update_found(ver):
+        apply_update_action.setText(f"Atualizar para v{ver} agora")
+        apply_update_action.setVisible(True)
+
+    bridge.updateAvailable.connect(on_update_found)
+
+    def trigger_update_check():
+        if "--smoke" in sys.argv:
+            return
+        if not update_lock.acquire(blocking=False):
+            return
+
+        def worker():
+            try:
+                info = check_available_update(RESOURCE_ROOT)
+                if info and info.get("version"):
+                    bridge.updateAvailable.emit(info["version"])
             finally:
                 update_lock.release()
 

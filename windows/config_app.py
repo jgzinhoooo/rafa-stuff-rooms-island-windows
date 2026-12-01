@@ -5,6 +5,15 @@ from tkinter import messagebox, ttk
 
 from config import get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
 
+POPULAR_TEAMS = [
+    "Flamengo", "Palmeiras", "Corinthians", "São Paulo", "Santos", "Grêmio",
+    "Internacional", "Atlético-MG", "Cruzeiro", "Botafogo", "Fluminense", "Vasco",
+    "Bahia", "Athletico-PR", "Fortaleza", "Barcelona", "Real Madrid", "Atlético de Madrid",
+    "Manchester City", "Arsenal", "Liverpool", "Manchester United", "Chelsea", "Tottenham",
+    "PSG", "Bayern de Munique", "Borussia Dortmund", "Inter de Milão", "Milan", "Juventus",
+    "Napoli", "Benfica", "Porto", "Sporting", "Al-Hilal", "Inter Miami",
+]
+
 
 class ConfigApp(tk.Tk):
     def __init__(self):
@@ -157,6 +166,39 @@ class ConfigApp(tk.Tk):
         self.teams.pack(fill="x", ipady=8)
         self.teams.insert(0, ", ".join(self.config_data["teams"]))
 
+        teams_box = tk.LabelFrame(
+            body,
+            text=" Times populares (clique para selecionar) ",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 10, "bold"),
+            bd=1,
+            relief="groove",
+        )
+        teams_box.pack(fill="x", pady=(10, 4))
+        self.team_vars = {}
+        selected_lower = {t.lower() for t in self.config_data["teams"]}
+        for idx, team in enumerate(POPULAR_TEAMS):
+            var = tk.BooleanVar(value=team.lower() in selected_lower)
+            self.team_vars[team] = var
+            chk = tk.Checkbutton(
+                teams_box,
+                text=team,
+                variable=var,
+                command=lambda name=team, v=var: self._toggle_team(name, v.get()),
+                fg="#e9edf2",
+                bg="#11131a",
+                activebackground="#11131a",
+                activeforeground="#8ff0bb",
+                selectcolor="#20242e",
+                font=("Segoe UI", 9),
+                anchor="w",
+            )
+            chk.grid(row=idx // 3, column=idx % 3, sticky="w", padx=8, pady=1)
+        for col in range(3):
+            teams_box.grid_columnconfigure(col, weight=1)
+        self.teams.bind("<KeyRelease>", lambda _e: self._sync_team_checks())
+
         self._label(body, "Competições acompanhadas (separe por vírgula)").pack(fill="x", pady=(14, 4))
         self.competitions = tk.Entry(
             body,
@@ -232,6 +274,21 @@ class ConfigApp(tk.Tk):
         self._check(updates, "Buscar e instalar atualizações automaticamente (a cada 30 min)", self.auto_update).pack(anchor="w", padx=12, pady=3)
         self._check(updates, "Force Update — reinstalar a release mesmo na mesma versão", self.force_update).pack(anchor="w", padx=12, pady=(3, 8))
 
+    def _toggle_team(self, team, checked):
+        current = [x.strip() for x in self.teams.get().split(",") if x.strip()]
+        lower_map = {x.lower(): i for i, x in enumerate(current)}
+        if checked and team.lower() not in lower_map:
+            current.append(team)
+        elif not checked and team.lower() in lower_map:
+            current = [x for x in current if x.lower() != team.lower()]
+        self.teams.delete(0, tk.END)
+        self.teams.insert(0, ", ".join(current))
+
+    def _sync_team_checks(self):
+        current = {x.strip().lower() for x in self.teams.get().split(",") if x.strip()}
+        for team, var in self.team_vars.items():
+            var.set(team.lower() in current)
+
     def _save(self):
         data = load_config()
         data["teams"] = [x.strip() for x in self.teams.get().split(",") if x.strip()]
@@ -259,6 +316,7 @@ class ConfigApp(tk.Tk):
         set_startup_enabled(data["appearance"].get("start_with_windows", False))
         self.teams.delete(0, tk.END)
         self.teams.insert(0, ", ".join(data["teams"]))
+        self._sync_team_checks()
         self.competitions.delete(0, tk.END)
         self.competitions.insert(0, ", ".join(data["competitions"]))
         for key, var in self.alert_vars.items():

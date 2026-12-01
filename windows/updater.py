@@ -192,6 +192,33 @@ def _schedule_replace(install_dir, stage_dir, temp_dir, remote_version):
     )
 
 
+def check_available_update(resource_root):
+    """Check GitHub for a newer release without downloading or restarting."""
+    if os.name != "nt":
+        return None
+    settings = load_config()
+    updates = settings.get("updates", {})
+    if not updates.get("auto_update", True):
+        return None
+    force_update = bool(updates.get("force_update", False))
+    try:
+        release, asset = _latest_release()
+        if not release or not asset:
+            return None
+        current = _current_version(resource_root)
+        remote = str(release.get("tag_name", "")).lstrip("vV")
+        if _version_key(remote) < _version_key(current):
+            return None
+        if _version_key(remote) == _version_key(current) and not force_update:
+            return None
+        state = _read_state()
+        if not force_update and remote in state.get("failed_versions", []):
+            return None
+        return {"version": remote, "url": asset.get("browser_download_url", "")}
+    except (OSError, ValueError, TypeError, urllib.error.URLError):
+        return None
+
+
 def check_for_update(resource_root, install_dir, progress_cb=None):
     """Download a newer public release, validate it, and schedule a safe replacement with rollback."""
     if os.name != "nt":

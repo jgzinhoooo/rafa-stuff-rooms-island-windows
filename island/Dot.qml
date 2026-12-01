@@ -33,6 +33,7 @@ Item {
  property bool discordCallAlerts:false
  readonly property bool ringing:discordCallAlerts && !!incoming.call && !stormMessage
  property string stormMessage:""
+ property string availableUpdate:""
  property bool updatingActive:false
  property real updateRatio:0
  property string updateVersion:""
@@ -453,6 +454,10 @@ Item {
     const pregameDemo=Object.assign({},quarters,{id:"preview-pregame",pregame:true,date:new Date(Date.now()+900000).toISOString()})
     r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
   }
+  function onUpdateAvailable(ver){
+   r.availableUpdate=String(ver||"")
+   if(r.availableUpdate)r.reveal()
+  }
   function onUpdateProgress(info){
    const active=!!info.active
    if(active){
@@ -753,6 +758,53 @@ Item {
     }
    }
    Note{visible:!r.playerView&&(!!r.s.phones||r.s.audio===true||r.s.screen===true);Layout.fillWidth:true;text:[r.s.phones,r.s.audio?"Microfone ativo":"",r.s.screen?"Captura de tela":""].filter(Boolean).join("  ·  ")}
+   Rectangle {
+    visible: !!r.availableUpdate && !r.updatingActive
+    Layout.fillWidth: true
+    implicitHeight: 38
+    radius: 12
+    color: "#1a2320"
+    border.width: 1
+    border.color: "#448ff0bb"
+    RowLayout {
+     anchors.fill: parent
+     anchors.leftMargin: 10
+     anchors.rightMargin: 8
+     spacing: 8
+     VectorIcon { width: 16; height: 16; name: "clock" }
+     Note {
+      Layout.fillWidth: true
+      text: "Nova versão v" + r.availableUpdate
+      color: "#8ff0bb"
+      font.bold: true
+      font.pixelSize: 12
+     }
+     Button {
+      id: updateNowBtn
+      implicitHeight: 26
+      hoverEnabled: true
+      focusPolicy: Qt.NoFocus
+      contentItem: Text {
+       text: "Atualizar"
+       color: "#11131a"
+       font.pixelSize: 12
+       font.bold: true
+       horizontalAlignment: Text.AlignHCenter
+       verticalAlignment: Text.AlignVCenter
+       leftPadding: 10
+       rightPadding: 10
+      }
+      background: Rectangle {
+       radius: 13
+       color: updateNowBtn.down ? "#6bd19a" : updateNowBtn.hovered ? "#a4f5c8" : "#8ff0bb"
+      }
+      onClicked: {
+       r.availableUpdate = ""
+       islandBridge.act("apply_update", "")
+      }
+     }
+    }
+   }
    RowLayout{
     visible:r.playerView
     Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
