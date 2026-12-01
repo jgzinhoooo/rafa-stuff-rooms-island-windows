@@ -12,6 +12,7 @@ import threading
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QSurfaceFormat
 from PySide6.QtQuick import QQuickView
+from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
@@ -50,7 +51,9 @@ class Bridge(QObject):
                 subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe"))])
             else:
                 subprocess.Popen([sys.executable, str(HERE / "config_app.py")])
-        elif player and command in ("Next", "Previous", "PlayPause"):
+        elif command == "open_player" and player:
+            _focus_player_app(player)
+        elif player and command in ("Next", "Previous", "PlayPause", "loop"):
             asyncio.run(control(command, player))
 
 
@@ -82,16 +85,52 @@ class Bridge(QObject):
             pass
 
 
+def _focus_player_app(player):
+    if os.name != "nt" or not player:
+        return
+    if "!" in player:
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{player}"])
+        return
+    proc_name = Path(player).stem.lower()
+    if not proc_name:
+        return
+    script = (
+        "Add-Type @'\n"
+        "using System; using System.Runtime.InteropServices;\n"
+        "public class Win32 { [DllImport(\"user32.dll\")] public static extern bool SetForegroundWindow(IntPtr h);\n"
+        "[DllImport(\"user32.dll\")] public static extern bool ShowWindow(IntPtr h, int n); }\n"
+        "'@; $p = Get-Process | Where-Object { $_.ProcessName.ToLower() -eq '"
+        + proc_name.replace("'", "''")
+        + "' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1; "
+        "if ($p) { [Win32]::ShowWindow($p.MainWindowHandle, 9) | Out-Null; [Win32]::SetForegroundWindow($p.MainWindowHandle) | Out-Null }"
+    )
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        creationflags=flags,
+    )
+
+
 async def control(command, player):
+    from winsdk.windows.media import MediaPlaybackAutoRepeatMode
     from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     try:
         session = (await Manager.request_async()).get_current_session()
         if session and session.source_app_user_model_id == player:
+            if command == "loop":
+                current = getattr(session.get_playback_info(), "auto_repeat_mode", None)
+                target = (
+                    MediaPlaybackAutoRepeatMode.NONE
+                    if current == MediaPlaybackAutoRepeatMode.TRACK
+                    else MediaPlaybackAutoRepeatMode.TRACK
+                )
+                await session.try_change_auto_repeat_mode_async(target)
+                return
             actions = {"Next": session.try_skip_next_async,
                        "Previous": session.try_skip_previous_async,
                        "PlayPause": session.try_toggle_play_pause_async}
             await actions[command]()
-    except OSError:
+    except (OSError, RuntimeError):
         pass
 
 
@@ -134,9 +173,13 @@ async def monitor(bridge, stopping):
                     digest = hashlib.sha256(track_key.encode("utf-8", errors="ignore")).hexdigest()[:16]
                     last_art = await _read_thumbnail(props, art_dir / f"{digest}.img")
                     last_track = track_key
+                playback = session.get_playback_info()
+                repeat_mode = getattr(playback, "auto_repeat_mode", None)
+                loop_name = "Track" if repeat_mode == 2 else ("List" if repeat_mode == 1 else "None")
                 media = dict(service=session.source_app_user_model_id, title=props.title,
                              artist=props.artist, art=last_art,
-                             playing=int(session.get_playback_info().playback_status) == 4,
+                             loop=loop_name,
+                             playing=int(playback.playback_status) == 4,
                              length=clock.end_time.total_seconds(),
                              position=clock.position.total_seconds())
         except (OSError, RuntimeError):
@@ -149,6 +192,7 @@ async def monitor(bridge, stopping):
 
 
 def main():
+    QQuickStyle.setStyle("Basic")
     fmt = QSurfaceFormat.defaultFormat()
     fmt.setAlphaBufferSize(8)
     fmt.setSwapInterval(1)

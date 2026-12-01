@@ -648,8 +648,12 @@ Item {
     }
    }
    Note{visible:!r.playerView&&(!!r.s.phones||r.s.audio===true||r.s.screen===true);Layout.fillWidth:true;text:[r.s.phones,r.s.audio?"Microfone ativo":"",r.s.screen?"Captura de tela":""].filter(Boolean).join("  ·  ")}
-   RowLayout{visible:r.playerView;Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
-    ColumnLayout{Layout.fillWidth:true;Note{font.bold:true;Layout.fillWidth:true;text:r.s.media.title||""}Note{Layout.fillWidth:true;text:r.s.media.artist||""}}}
+   RowLayout{
+    visible:r.playerView
+    Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
+    ColumnLayout{Layout.fillWidth:true;Note{font.bold:true;Layout.fillWidth:true;text:r.s.media.title||""}Note{Layout.fillWidth:true;text:r.s.media.artist||""}}
+    MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:islandBridge.act("open_player",r.s.media.service||"")}
+   }
    Note {visible:r.playerView && r.liveMedia;text:"●  AO VIVO";color:"#ff8787";font.bold:true;font.pixelSize:11}
    RowLayout{
     visible:r.playerView && !r.liveMedia && r.s.media.position>=0 && r.s.media.length>0;Layout.fillWidth:true
@@ -662,8 +666,7 @@ Item {
     Transport{symbol:"media-skip-backward-symbolic";label:"Faixa anterior";command:"Previous"}
     Transport{symbol:r.s.media.playing?"media-playback-pause-symbolic":"media-playback-start-symbolic";label:r.s.media.playing?"Pausar":"Continuar";command:"PlayPause";primary:true}
     Transport{symbol:"media-skip-forward-symbolic";label:"Próxima faixa";command:"Next"}
-    Transport{symbol:"view-media-playlist";label:"Abrir playlists do YouTube Music";command:"playlists"}
-    Transport{visible:r.s.media.loop!=null;symbol:"media-playlist-repeat";label:r.s.media.loop==="Track"?"Desativar repetição":"Repetir faixa";command:"loop";primary:r.s.media.loop==="Track"}
+    Transport{symbol:"media-playlist-repeat";label:r.s.media.loop==="Track"?"Desativar loop":"Repetir música (Loop)";command:"loop";primary:r.s.media.loop==="Track"}
    }
    Note{visible:r.s.call===true;text:"Discord · microfone ativo há "+r.elapsed}
    RowLayout{visible:r.s.call===true;Key{text:r.s.micMuted?"Ativar mic":"Mutar mic";commandName:"mic"}Key{text:"Saída de som";commandName:"audio"}Key{text:"Abrir chamada";commandName:"discord"}}
@@ -697,14 +700,16 @@ Item {
     Repeater {
      model:r.appLaunchers
      delegate:Button {
+      id: appBtn
       required property var modelData
       Layout.fillWidth:true
       implicitHeight:40
       hoverEnabled:true
+      focusPolicy:Qt.NoFocus
       Accessible.name:modelData.name
       ToolTip.visible:hovered
       ToolTip.text:modelData.name
-      background:Rectangle{radius:13;color:parent.hovered?"#353846":"#202127"}
+      background:Rectangle{radius:13;color:appBtn.down?"#485064":appBtn.hovered?"#353846":"#202127"}
       contentItem:Item {
        Image {
         anchors.centerIn:parent
