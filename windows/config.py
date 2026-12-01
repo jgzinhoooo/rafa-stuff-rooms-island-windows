@@ -15,7 +15,8 @@ DEFAULT_CONFIG = {
     "alerts": {"goals": True, "match_start": True, "match_end": True, "news": True},
     "appearance": {"position": "top-center", "compact": False, "start_with_windows": False},
     "updates": {"auto_update": True, "force_update": False},
-    "privacy": {"share_diagnostics": False}
+    "privacy": {"share_diagnostics": False},
+    "devtools": False
 }
 
 
@@ -97,6 +98,34 @@ def set_startup_enabled(enabled):
                     winreg.DeleteValue(key, RUN_VALUE_NAME)
                 except FileNotFoundError:
                     pass
+        return True
+    except OSError:
+        return False
+
+
+def install_devtools_cmd():
+    if os.name != "nt":
+        return False
+    apps_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Microsoft" / "WindowsApps"
+    if not apps_dir.is_dir():
+        return False
+    cmd_path = apps_dir / "devtools-island.cmd"
+    cfg = str(CONFIG_PATH).replace("'", "''")
+    ps_inline = (
+        f"$p='{cfg}'; "
+        "$d = if (Test-Path $p) { Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } else { [PSCustomObject]@{} }; "
+        "$cur = [bool]($d.PSObject.Properties['devtools'] -and $d.devtools); "
+        "$arg = '%~1'.ToLower(); "
+        "$next = if ($arg -eq 'on') { $true } elseif ($arg -eq 'off') { $false } else { -not $cur }; "
+        "$d | Add-Member -NotePropertyName devtools -NotePropertyValue $next -Force; "
+        "New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
+        "$d | ConvertTo-Json -Depth 6 | Set-Content -Path $p -Encoding UTF8; "
+        "if ($next) { Write-Host '[Island DevTools] ATIVADO! Menu Previas de futebol liberado na bandeja.' -ForegroundColor Green } "
+        "else { Write-Host '[Island DevTools] DESATIVADO! Menu Previas de futebol ocultado.' -ForegroundColor Yellow }"
+    )
+    content = f'@echo off\npowershell.exe -NoProfile -NonInteractive -Command "{ps_inline}"\n'
+    try:
+        cmd_path.write_text(content, encoding="utf-8")
         return True
     except OSError:
         return False

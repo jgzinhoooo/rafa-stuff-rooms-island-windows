@@ -18,7 +18,16 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
-from config import APP_DIR, CONFIG_PATH, get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
+from config import (
+    APP_DIR,
+    CONFIG_PATH,
+    get_installed_version,
+    install_devtools_cmd,
+    is_startup_enabled,
+    load_config,
+    save_config,
+    set_startup_enabled,
+)
 from updater import check_available_update, check_for_update
 
 if getattr(sys, "frozen", False):
@@ -355,7 +364,9 @@ def main():
     # QQuickView não fica visível automaticamente no porte Windows.
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
-    view.show()
+    if "--smoke" not in sys.argv:
+        install_devtools_cmd()
+        view.show()
     QTimer.singleShot(0, bridge.refresh_apps)
 
     def place(*args):
@@ -410,6 +421,7 @@ def main():
     previews_menu.addAction("Revisão de Cartão (VAR)", lambda: bridge.storm.emit("preview:card-review"))
     previews_menu.addAction("Revisões do VAR", lambda: bridge.storm.emit("preview:reviews"))
     previews_menu.addAction("Tela de atualização (Updating...)", lambda: bridge.storm.emit("preview:updating"))
+    previews_menu.menuAction().setVisible(bool(settings.get("devtools", False)))
 
     update_lock = threading.Lock()
     apply_update_action = menu.addAction("Atualizar agora")
@@ -484,6 +496,7 @@ def main():
         startup_action.blockSignals(True)
         startup_action.setChecked(is_startup_enabled() or bool(settings.get("appearance", {}).get("start_with_windows", False)))
         startup_action.blockSignals(False)
+        previews_menu.menuAction().setVisible(bool(settings.get("devtools", False)))
         place()
 
     config_timer = QTimer()
@@ -497,8 +510,7 @@ def main():
         QTimer.singleShot(5000, trigger_update_check)
     stopping = threading.Event()
     if "--smoke" in sys.argv:
-        QTimer.singleShot(100, bridge.preview.emit)
-        QTimer.singleShot(1000, app.quit)
+        QTimer.singleShot(250, app.quit)
     elif os.name == "nt":
         threading.Thread(target=lambda: asyncio.run(monitor(bridge, stopping)),
                          daemon=True).start()
