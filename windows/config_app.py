@@ -18,8 +18,8 @@ class ConfigApp(tk.Tk):
                 self.iconbitmap(str(ico))
             except tk.TclError:
                 pass
-        self.geometry("640x700")
-        self.minsize(560, 640)
+        self.geometry("640x680")
+        self.minsize(540, 500)
         self.configure(bg="#11131a")
         self.config_data = load_config()
         if is_startup_enabled():
@@ -27,75 +27,199 @@ class ConfigApp(tk.Tk):
         self._build()
 
     def _label(self, parent, text):
-        return tk.Label(parent, text=text, fg="#f4f5f7", bg="#11131a",
-                        font=("Segoe UI", 10, "bold"), anchor="w")
+        return tk.Label(
+            parent,
+            text=text,
+            fg="#f4f5f7",
+            bg="#11131a",
+            font=("Segoe UI", 10, "bold"),
+            anchor="w",
+        )
 
     def _check(self, parent, text, variable):
-        return tk.Checkbutton(parent, text=text, variable=variable, fg="#e9edf2",
-                              bg="#11131a", activebackground="#11131a",
-                              activeforeground="#8ff0bb", selectcolor="#20242e")
+        return tk.Checkbutton(
+            parent,
+            text=text,
+            variable=variable,
+            fg="#e9edf2",
+            bg="#11131a",
+            activebackground="#11131a",
+            activeforeground="#8ff0bb",
+            selectcolor="#20242e",
+            font=("Segoe UI", 10),
+        )
 
     def _build(self):
+        # Pinned header
         header = tk.Frame(self, bg="#11131a")
-        header.pack(fill="x", padx=28, pady=(24, 8))
-        tk.Label(header, text="Island Config", fg="#8ff0bb", bg="#11131a",
-                 font=("Segoe UI", 24, "bold")).pack(anchor="w")
-        tk.Label(header, text="Personalize sua ilha, alertas e atualizações.",
-                 fg="#9da4b3", bg="#11131a", font=("Segoe UI", 10)).pack(anchor="w", pady=(4, 0))
+        header.pack(fill="x", padx=28, pady=(20, 8))
+        tk.Label(
+            header,
+            text="Island Config",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 22, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            header,
+            text="Personalize sua ilha, alertas, inicialização e atualizações.",
+            fg="#9da4b3",
+            bg="#11131a",
+            font=("Segoe UI", 10),
+        ).pack(anchor="w", pady=(2, 0))
 
-        body = tk.Frame(self, bg="#11131a")
-        body.pack(fill="both", expand=True, padx=28, pady=12)
+        # Pinned footer so Salvar is always visible on any screen/DPI
+        footer = tk.Frame(self, bg="#161923", bd=0)
+        footer.pack(fill="x", side="bottom")
+        tk.Frame(footer, bg="#262b3a", height=1).pack(fill="x")
+        buttons = tk.Frame(footer, bg="#161923")
+        buttons.pack(fill="x", padx=28, pady=14)
+        self.status_label = tk.Label(
+            buttons,
+            text="",
+            fg="#8ff0bb",
+            bg="#161923",
+            font=("Segoe UI", 9),
+        )
+        self.status_label.pack(side="left")
+        tk.Button(
+            buttons,
+            text="Salvar",
+            command=self._save,
+            bg="#8ff0bb",
+            fg="#11131a",
+            activebackground="#76d8a2",
+            relief="flat",
+            font=("Segoe UI", 10, "bold"),
+            padx=22,
+            pady=9,
+            cursor="hand2",
+        ).pack(side="right")
+        tk.Button(
+            buttons,
+            text="Restaurar padrão",
+            command=self._reset,
+            bg="#20242e",
+            fg="#e9edf2",
+            activebackground="#2d3342",
+            relief="flat",
+            font=("Segoe UI", 10),
+            padx=16,
+            pady=9,
+            cursor="hand2",
+        ).pack(side="right", padx=10)
+
+        # Scrollable content area
+        container = tk.Frame(self, bg="#11131a")
+        container.pack(fill="both", expand=True)
+        canvas = tk.Canvas(container, bg="#11131a", highlightthickness=0)
+        scrollbar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+        body = tk.Frame(canvas, bg="#11131a")
+
+        body.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all")),
+        )
+        win_id = canvas.create_window((0, 0), window=body, anchor="nw")
+        canvas.bind(
+            "<Configure>",
+            lambda e: canvas.itemconfigure(win_id, width=e.width),
+        )
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True, padx=(28, 4), pady=8)
+        scrollbar.pack(side="right", fill="y", padx=(0, 8), pady=8)
+
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+
+        canvas.bind_all("<MouseWheel>", _on_mousewheel)
 
         self._label(body, "Times acompanhados (separe por vírgula)").pack(fill="x", pady=(4, 4))
-        self.teams = tk.Entry(body, bg="#20242e", fg="white", insertbackground="white",
-                              relief="flat", font=("Segoe UI", 11))
+        self.teams = tk.Entry(
+            body,
+            bg="#20242e",
+            fg="white",
+            insertbackground="white",
+            relief="flat",
+            font=("Segoe UI", 11),
+        )
         self.teams.pack(fill="x", ipady=8)
         self.teams.insert(0, ", ".join(self.config_data["teams"]))
 
-        self._label(body, "Competições acompanhadas (separe por vírgula)").pack(fill="x", pady=(18, 4))
-        self.competitions = tk.Entry(body, bg="#20242e", fg="white", insertbackground="white",
-                                     relief="flat", font=("Segoe UI", 11))
+        self._label(body, "Competições acompanhadas (separe por vírgula)").pack(fill="x", pady=(14, 4))
+        self.competitions = tk.Entry(
+            body,
+            bg="#20242e",
+            fg="white",
+            insertbackground="white",
+            relief="flat",
+            font=("Segoe UI", 11),
+        )
         self.competitions.pack(fill="x", ipady=8)
         self.competitions.insert(0, ", ".join(self.config_data["competitions"]))
 
-        alerts = tk.LabelFrame(body, text=" Alertas ", fg="#8ff0bb", bg="#11131a",
-                               font=("Segoe UI", 10, "bold"), bd=1, relief="groove")
-        alerts.pack(fill="x", pady=(22, 10))
+        alerts = tk.LabelFrame(
+            body,
+            text=" Alertas de Futebol ",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 10, "bold"),
+            bd=1,
+            relief="groove",
+        )
+        alerts.pack(fill="x", pady=(16, 8))
         self.alert_vars = {}
-        for key, label in [("goals", "Gol"), ("match_start", "Início da partida"),
-                           ("match_end", "Fim da partida"), ("news", "Notícias")]:
+        for key, label in [
+            ("goals", "Gol"),
+            ("match_start", "Início da partida"),
+            ("match_end", "Fim da partida"),
+            ("news", "Notícias"),
+        ]:
             var = tk.BooleanVar(value=self.config_data["alerts"].get(key, True))
             self.alert_vars[key] = var
-            self._check(alerts, label, var).pack(anchor="w", padx=12, pady=4)
+            self._check(alerts, label, var).pack(anchor="w", padx=12, pady=3)
 
-        options = tk.Frame(body, bg="#11131a")
-        options.pack(fill="x", pady=12)
-        self._label(options, "Posição").grid(row=0, column=0, sticky="w", pady=5)
-        self.position = ttk.Combobox(options, values=["top-center", "top-left", "top-right"],
-                                     state="readonly", width=18)
+        options = tk.LabelFrame(
+            body,
+            text=" Aparência e Windows ",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 10, "bold"),
+            bd=1,
+            relief="groove",
+        )
+        options.pack(fill="x", pady=(8, 8))
+        pos_row = tk.Frame(options, bg="#11131a")
+        pos_row.pack(fill="x", padx=12, pady=(8, 4))
+        self._label(pos_row, "Posição na tela").pack(side="left")
+        self.position = ttk.Combobox(
+            pos_row,
+            values=["top-center", "top-left", "top-right"],
+            state="readonly",
+            width=18,
+        )
         self.position.set(self.config_data["appearance"].get("position", "top-center"))
-        self.position.grid(row=0, column=1, padx=18, pady=5, sticky="w")
+        self.position.pack(side="left", padx=16)
+
         self.compact = tk.BooleanVar(value=self.config_data["appearance"].get("compact", False))
         self.startup = tk.BooleanVar(value=self.config_data["appearance"].get("start_with_windows", False))
-        self._check(options, "Modo compacto", self.compact).grid(row=1, column=0, sticky="w", pady=5)
-        self._check(options, "Iniciar com o Windows", self.startup).grid(row=1, column=1, sticky="w", pady=5)
+        self._check(options, "Modo compacto", self.compact).pack(anchor="w", padx=12, pady=3)
+        self._check(options, "Iniciar automaticamente com o Windows", self.startup).pack(anchor="w", padx=12, pady=(3, 8))
 
-        updates = tk.LabelFrame(body, text=" Atualizações ", fg="#8ff0bb", bg="#11131a",
-                                font=("Segoe UI", 10, "bold"), bd=1, relief="groove")
-        updates.pack(fill="x", pady=(8, 10))
+        updates = tk.LabelFrame(
+            body,
+            text=" Atualizações ",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 10, "bold"),
+            bd=1,
+            relief="groove",
+        )
+        updates.pack(fill="x", pady=(8, 12))
         self.auto_update = tk.BooleanVar(value=self.config_data["updates"].get("auto_update", True))
         self.force_update = tk.BooleanVar(value=self.config_data["updates"].get("force_update", False))
-        self._check(updates, "Atualizar automaticamente ao iniciar", self.auto_update).pack(anchor="w", padx=12, pady=4)
-        self._check(updates, "Force Update — reinstalar a release mesmo na mesma versão",
-                    self.force_update).pack(anchor="w", padx=12, pady=4)
-
-        buttons = tk.Frame(body, bg="#11131a")
-        buttons.pack(fill="x", side="bottom", pady=20)
-        tk.Button(buttons, text="Salvar preferências", command=self._save, bg="#8ff0bb",
-                  fg="#11131a", relief="flat", font=("Segoe UI", 10, "bold"),
-                  padx=18, pady=10).pack(side="right")
-        tk.Button(buttons, text="Restaurar padrão", command=self._reset, bg="#20242e",
-                  fg="#e9edf2", relief="flat", padx=16, pady=10).pack(side="right", padx=10)
+        self._check(updates, "Buscar e instalar atualizações automaticamente (a cada 30 min)", self.auto_update).pack(anchor="w", padx=12, pady=3)
+        self._check(updates, "Force Update — reinstalar a release mesmo na mesma versão", self.force_update).pack(anchor="w", padx=12, pady=(3, 8))
 
     def _save(self):
         data = load_config()
@@ -115,7 +239,8 @@ class ConfigApp(tk.Tk):
                 "Preferências salvas, mas não foi possível registrar a inicialização automática no Windows.",
             )
             return
-        messagebox.showinfo("Island Config", "Preferências salvas com sucesso.")
+        self.status_label.config(text="✓ Salvo e aplicado!")
+        self.after(3000, lambda: self.status_label.config(text=""))
 
     def _reset(self):
         from config import DEFAULT_CONFIG
@@ -132,7 +257,8 @@ class ConfigApp(tk.Tk):
         self.startup.set(data["appearance"].get("start_with_windows", False))
         self.auto_update.set(data["updates"].get("auto_update", True))
         self.force_update.set(data["updates"].get("force_update", False))
-        messagebox.showinfo("Island Config", "Preferências restauradas.")
+        self.status_label.config(text="✓ Padrões restaurados!")
+        self.after(3000, lambda: self.status_label.config(text=""))
 
 
 if __name__ == "__main__":

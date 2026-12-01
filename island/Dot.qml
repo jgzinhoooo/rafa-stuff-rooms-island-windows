@@ -525,7 +525,7 @@ Item {
    GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
   }
   border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
-  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(!r.open)r.manualTools=true;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight){dismiss.stop();r.collapse()}}}
+  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
   TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
   Rectangle {
    anchors.centerIn:parent;width:20;height:20;radius:10
@@ -763,8 +763,59 @@ Item {
    RowLayout{
     visible:r.playerView && !r.liveMedia && r.s.media.position>=0 && r.s.media.length>0;Layout.fillWidth:true
     Note{text:r.stamp(r.playhead);font.pixelSize:11}
-    Rectangle{Layout.fillWidth:true;implicitHeight:5;radius:3;color:"#413e46"
-     Rectangle{height:parent.height;radius:3;width:parent.width*Math.min(1,r.playhead/(r.s.media.length||1));color:r.accent}}
+    Item {
+     id: seekTrackWrap
+     Layout.fillWidth: true
+     implicitHeight: 16
+     property bool dragging: false
+     readonly property real ratio: Math.max(0, Math.min(1, r.playhead / (r.s.media.length || 1)))
+     Rectangle {
+      id: seekTrack
+      anchors.verticalCenter: parent.verticalCenter
+      width: parent.width
+      height: seekMouse.containsMouse || seekTrackWrap.dragging ? 7 : 5
+      Behavior on height { NumberAnimation { duration: 120 } }
+      radius: height / 2
+      color: "#413e46"
+      Rectangle {
+       height: parent.height
+       radius: height / 2
+       width: parent.width * seekTrackWrap.ratio
+       color: r.accent
+      }
+     }
+     Rectangle {
+      width: 12; height: 12; radius: 6
+      color: "white"
+      border.width: 2; border.color: r.accent
+      anchors.verticalCenter: parent.verticalCenter
+      x: Math.max(0, Math.min(parent.width - width, parent.width * seekTrackWrap.ratio - width / 2))
+      visible: seekMouse.containsMouse || seekTrackWrap.dragging
+     }
+     MouseArea {
+      id: seekMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      function updateFromX(mx) {
+       const ratio = Math.max(0, Math.min(1, mx / Math.max(1, width)))
+       r.playhead = ratio * (r.s.media.length || 0)
+       return r.playhead
+      }
+      onPressed: mouse => {
+       seekTrackWrap.dragging = true
+       updateFromX(mouse.x)
+      }
+      onPositionChanged: mouse => {
+       if (seekTrackWrap.dragging) updateFromX(mouse.x)
+      }
+      onReleased: mouse => {
+       const target = updateFromX(mouse.x)
+       seekTrackWrap.dragging = false
+       islandBridge.seek(target, r.s.media.service || "")
+      }
+     }
+    }
     Note{text:"−"+r.stamp((r.s.media.length||0)-r.playhead);font.pixelSize:11}
    }
    RowLayout{visible:r.playerView;spacing:8

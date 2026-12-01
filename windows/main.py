@@ -58,6 +58,15 @@ class Bridge(QObject):
         elif player and command in ("Next", "Previous", "PlayPause", "loop"):
             asyncio.run(control(command, player))
 
+    @Slot(float, str)
+    def seek(self, seconds, player):
+        if not player:
+            return
+        threading.Thread(
+            target=lambda: asyncio.run(seek_to(seconds, player)),
+            daemon=True,
+        ).start()
+
 
     @Slot()
     def refresh_apps(self):
@@ -111,6 +120,17 @@ def _focus_player_app(player):
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
         creationflags=flags,
     )
+
+
+async def seek_to(seconds, player):
+    from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
+    try:
+        session = (await Manager.request_async()).get_current_session()
+        if session and session.source_app_user_model_id == player:
+            ticks = max(0, int(float(seconds) * 10_000_000))
+            await session.try_change_playback_position_async(ticks)
+    except (OSError, RuntimeError, ValueError):
+        pass
 
 
 async def control(command, player):
