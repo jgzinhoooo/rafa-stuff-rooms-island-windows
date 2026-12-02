@@ -200,21 +200,28 @@ class FpsSampler:
             info = _DwmTimingInfo()
             info.cbSize = ctypes.sizeof(_DwmTimingInfo)
             if self._dwm.DwmGetCompositionTimingInfo(None, ctypes.byref(info)) != 0:
-                return 0
+                return 0, 0
             now = time.monotonic()
             frames = int(info.cFramesDisplayed or info.cRefresh)
+            hz = (
+                round(info.rateRefresh.uiNumerator / info.rateRefresh.uiDenominator)
+                if info.rateRefresh.uiDenominator > 0
+                else 0
+            )
             fps = 0
             if self._last_frames is not None and self._last_time is not None:
                 dt = now - self._last_time
                 if dt > 0.1 and frames >= self._last_frames:
-                    fps = round((frames - self._last_frames) / dt)
-            if fps <= 0 and info.rateRefresh.uiDenominator > 0:
-                fps = round(info.rateRefresh.uiNumerator / info.rateRefresh.uiDenominator)
+                    measured = round((frames - self._last_frames) / dt)
+                    # DXGI flip-model / fullscreen games (e.g. Roblox) bypass DWM,
+                    # leaving cFramesDisplayed around 1-5/s even at 240 FPS.
+                    if measured >= 15:
+                        fps = measured
             self._last_frames = frames
             self._last_time = now
-            return max(0, min(999, fps))
+            return max(0, min(999, fps)), max(0, min(999, hz))
         except (OSError, ValueError, ZeroDivisionError):
-            return 0
+            return 0, 0
 
 
 _GPU = GpuSampler()
@@ -224,12 +231,12 @@ psutil.cpu_percent(interval=None)
 
 def sample_gaming(enabled=True):
     if not enabled:
-        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0}
+        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0}
     game = detect_running_game()
     if not game:
-        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0}
+        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0}
     cpu = max(0, min(100, round(psutil.cpu_percent(interval=None))))
     ram = max(0, min(100, round(psutil.virtual_memory().percent)))
     gpu = _GPU.sample()
-    fps = _FPS.sample()
-    return {"active": True, "game": game, "cpu": cpu, "gpu": gpu, "ram": ram, "fps": fps}
+    fps, hz = _FPS.sample()
+    return {"active": True, "game": game, "cpu": cpu, "gpu": gpu, "ram": ram, "fps": fps, "hz": hz}

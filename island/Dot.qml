@@ -661,7 +661,7 @@ Item {
      anchors.right: parent.right
      y: (parent.height - height) / 2 + r.gamingMetricY
      opacity: r.gamingMetricOpacity
-     text: r.gamingShowFps ? ("FPS " + (r.gamingData?.fps ?? 0)) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
+     text: r.gamingShowFps ? ((r.gamingData?.fps ?? 0) > 0 ? ("FPS " + r.gamingData.fps) : ((r.gamingData?.hz ?? 60) + " Hz")) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
      color: r.gamingShowFps ? "#ffcf70" : "#c1a0ff"
      font.pixelSize: 12
      font.bold: true
