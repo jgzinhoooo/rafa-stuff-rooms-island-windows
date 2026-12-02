@@ -37,9 +37,28 @@ Item {
  property bool updatingActive:false
  property bool gamingPreview:false
  property bool gamingShowFps:false
+ property real gamingMetricY:0
+ property real gamingMetricOpacity:1
  readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
- Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:r.gamingShowFps=!r.gamingShowFps}
+ Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:gamingFlipAnim.restart()}
+ SequentialAnimation {
+  id: gamingFlipAnim
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "gamingMetricY"; to: 12; duration: 150; easing.type: Easing.InCubic }
+   NumberAnimation { target: r; property: "gamingMetricOpacity"; to: 0; duration: 150; easing.type: Easing.InCubic }
+  }
+  ScriptAction {
+   script: {
+    r.gamingShowFps = !r.gamingShowFps
+    r.gamingMetricY = -12
+   }
+  }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "gamingMetricY"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+   NumberAnimation { target: r; property: "gamingMetricOpacity"; to: 1; duration: 220; easing.type: Easing.OutCubic }
+  }
+ }
  Timer{id:gamingPreviewEnd;interval:10000;onTriggered:r.gamingPreview=false}
  readonly property var deviceList: (r.s.devices && r.s.devices.length) ? r.s.devices : [{name:"Computador", battery:(r.s.battery>=0?r.s.battery:100), kind:"pc"}]
  property int deviceIndex: 0
@@ -640,7 +659,8 @@ Item {
     clip: true
     Text {
      anchors.right: parent.right
-     anchors.verticalCenter: parent.verticalCenter
+     y: (parent.height - height) / 2 + r.gamingMetricY
+     opacity: r.gamingMetricOpacity
      text: r.gamingShowFps ? ("FPS " + (r.gamingData?.fps ?? 0)) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
      color: r.gamingShowFps ? "#ffcf70" : "#c1a0ff"
      font.pixelSize: 12
