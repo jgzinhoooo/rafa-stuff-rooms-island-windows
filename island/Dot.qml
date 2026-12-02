@@ -60,6 +60,28 @@ Item {
   }
  }
  Timer{id:gamingPreviewEnd;interval:10000;onTriggered:r.gamingPreview=false}
+ property bool miniShowArtist:false
+ property real miniMediaY:0
+ property real miniMediaOpacity:1
+ readonly property bool miniMediaActive: !r.privacyOnly && !r.match && !r.notice && r.media && !!r.s.media.title && !!r.s.media.artist && !r.fadingText
+ Timer{id:miniMediaTimer;interval:10000;repeat:true;running:!r.open && r.miniMediaActive && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice);onTriggered:miniMediaSwapAnim.restart()}
+ SequentialAnimation {
+  id: miniMediaSwapAnim
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "miniMediaY"; to: 12; duration: 180; easing.type: Easing.InCubic }
+   NumberAnimation { target: r; property: "miniMediaOpacity"; to: 0; duration: 180; easing.type: Easing.InCubic }
+  }
+  ScriptAction {
+   script: {
+    r.miniShowArtist = !r.miniShowArtist
+    r.miniMediaY = -12
+   }
+  }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "miniMediaY"; to: 0; duration: 240; easing.type: Easing.OutCubic }
+   NumberAnimation { target: r; property: "miniMediaOpacity"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+  }
+ }
  readonly property var deviceList: (r.s.devices && r.s.devices.length) ? r.s.devices : [{name:"Computador", battery:(r.s.battery>=0?r.s.battery:100), kind:"pc"}]
  property int deviceIndex: 0
  readonly property var activeDevice: deviceList[deviceIndex % Math.max(1, deviceList.length)]
@@ -565,6 +587,7 @@ Item {
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
    if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=false
+   if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaY=0;r.miniMediaOpacity=1}
    if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
@@ -682,7 +705,21 @@ Item {
     Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.away.logo||"";fillMode:Image.PreserveAspectFit}
     Note {font.pixelSize:11;color:"#bfc6ce";text:r.matchClock}
    }
-   Note{visible:r.privacyOnly||!r.match||!!r.notice;text:r.fadingText||r.summary;Layout.fillWidth:true;Layout.minimumWidth:0}
+   Item {
+    visible: r.privacyOnly || !r.match || !!r.notice
+    Layout.fillWidth: true
+    Layout.minimumWidth: 0
+    implicitHeight: miniSummaryNote.implicitHeight
+    clip: true
+    Note {
+     id: miniSummaryNote
+     width: parent.width
+     y: r.miniMediaActive ? r.miniMediaY : 0
+     opacity: r.miniMediaActive ? r.miniMediaOpacity : 1
+     color: r.miniMediaActive && r.miniShowArtist ? "#c8cedb" : "#e9eaf0"
+     text: r.fadingText || (r.miniMediaActive && r.miniShowArtist ? r.s.media.artist : r.summary)
+    }
+   }
    GhostButton {
     visible: !r.privacyOnly && r.media && !r.match
     Accessible.name: r.s.media.playing ? "Pausar" : "Continuar"
