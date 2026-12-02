@@ -32,7 +32,7 @@ def _merge(default, current):
 
 def load_config():
     try:
-        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        data = json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig"))
         return _merge(DEFAULT_CONFIG, data)
     except (OSError, ValueError, TypeError):
         return _merge(DEFAULT_CONFIG, {})
@@ -119,7 +119,7 @@ def install_devtools_cmd():
         "$next = if ($arg -eq 'on') { $true } elseif ($arg -eq 'off') { $false } else { -not $cur }; "
         "$d | Add-Member -NotePropertyName devtools -NotePropertyValue $next -Force; "
         "New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
-        "$d | ConvertTo-Json -Depth 6 | Set-Content -Path $p -Encoding UTF8; "
+        "[IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false)); "
         "if ($next) { Write-Host '[Island DevTools] ATIVADO! Menu Previas de futebol liberado na bandeja.' -ForegroundColor Green } "
         "else { Write-Host '[Island DevTools] DESATIVADO! Menu Previas de futebol ocultado.' -ForegroundColor Yellow }"
     )

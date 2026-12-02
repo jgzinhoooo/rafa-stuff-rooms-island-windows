@@ -423,6 +423,15 @@ def main():
     previews_menu.addAction("Tela de atualização (Updating...)", lambda: bridge.storm.emit("preview:updating"))
     previews_menu.menuAction().setVisible(bool(settings.get("devtools", False)))
 
+    def sync_tray_menu():
+        cfg = load_config()
+        previews_menu.menuAction().setVisible(bool(cfg.get("devtools", False)))
+        startup_action.blockSignals(True)
+        startup_action.setChecked(is_startup_enabled() or bool(cfg.get("appearance", {}).get("start_with_windows", False)))
+        startup_action.blockSignals(False)
+
+    menu.aboutToShow.connect(sync_tray_menu)
+
     update_lock = threading.Lock()
     apply_update_action = menu.addAction("Atualizar agora")
     apply_update_action.setVisible(False)
