@@ -18,6 +18,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
+from telemetry import sample_gaming
 from config import (
     APP_DIR,
     CONFIG_PATH,
@@ -286,9 +287,12 @@ async def monitor(bridge, stopping):
         devices = ([{"name": "Computador", "battery": pc_pct, "kind": "pc"}] if battery else []) + current_bt
         if not devices:
             devices = [{"name": "Computador", "battery": pc_pct, "kind": "pc"}]
+        gaming_enabled = bool(load_config().get("gaming", {}).get("enabled", True))
+        gaming_info = sample_gaming(gaming_enabled)
         bridge.updated.emit(dict(media=media,
                                  battery=pc_pct,
                                  devices=devices,
+                                 gaming=gaming_info,
                                  low=bool(battery and not battery.power_plugged and battery.percent <= 15)))
         await asyncio.sleep(1)
 
@@ -421,6 +425,7 @@ def main():
     previews_menu.addAction("Revisão de Cartão (VAR)", lambda: bridge.storm.emit("preview:card-review"))
     previews_menu.addAction("Revisões do VAR", lambda: bridge.storm.emit("preview:reviews"))
     previews_menu.addAction("Tela de atualização (Updating...)", lambda: bridge.storm.emit("preview:updating"))
+    previews_menu.addAction("Modo Gaming (CPU/GPU/RAM/FPS)", lambda: bridge.storm.emit("preview:gaming"))
     previews_menu.menuAction().setVisible(bool(settings.get("devtools", False)))
 
     def sync_tray_menu():

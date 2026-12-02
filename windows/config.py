@@ -16,6 +16,7 @@ DEFAULT_CONFIG = {
     "appearance": {"position": "top-center", "compact": False, "start_with_windows": False},
     "updates": {"auto_update": True, "force_update": False},
     "privacy": {"share_diagnostics": False},
+    "gaming": {"enabled": True},
     "devtools": False
 }
 

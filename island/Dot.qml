@@ -35,6 +35,12 @@ Item {
  property string stormMessage:""
  property string availableUpdate:""
  property bool updatingActive:false
+ property bool gamingPreview:false
+ property bool gamingShowFps:false
+ readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
+ readonly property bool gamingActive: !!(gamingData && gamingData.active)
+ Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:r.gamingShowFps=!r.gamingShowFps}
+ Timer{id:gamingPreviewEnd;interval:10000;onTriggered:r.gamingPreview=false}
  readonly property var deviceList: (r.s.devices && r.s.devices.length) ? r.s.devices : [{name:"Computador", battery:(r.s.battery>=0?r.s.battery:100), kind:"pc"}]
  property int deviceIndex: 0
  readonly property var activeDevice: deviceList[deviceIndex % Math.max(1, deviceList.length)]
@@ -427,10 +433,10 @@ Item {
  Behavior on spread { NumberAnimation { duration: r.open ? 320 : 250; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
  Behavior on unfold { NumberAnimation { duration: r.open ? 340 : 220; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
  property real heldWidth:152
- property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : summary ? (privacyLabel?280:246) : 20
+ property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : (r.gamingActive && !r.match && !r.notice) ? 268 : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:(r.gamingActive&&!r.match&&!r.notice)?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
@@ -480,6 +486,9 @@ Item {
     if(message==="preview:reviews" || message==="preview:neutral-review"){
       const clips=(message==="preview:neutral-review"?[""]:["Impedimento","Falta","Toque de mão",""]).map(reason=>({id:"var-demo",demo:true,home:{},away:{},review:{reason,minute:"",demo:true}}))
       r.queue=clips.concat(r.queue);if(!r.spotlight)r.nextMoment();return
+    }
+    if(message==="preview:gaming"){
+      r.gamingPreview=true;r.open=false;gamingPreviewEnd.restart();return
     }
     if(message==="preview:updating"){
       r.updatingActive=true;r.updateRatio=0;r.updateVersion="1.0.9";r.updateStage="download"
@@ -611,8 +620,36 @@ Item {
    WeatherIcon {anchors.verticalCenter:parent.verticalCenter;width:22;height:22;iconName:r.spotlight?.weather?.icon||"cloud"}
    Note {anchors.verticalCenter:parent.verticalCenter;text:(r.spotlight?.weather?.temp??"")+" °C";font.bold:true}
   }
+  RowLayout {
+   visible: !r.miniFinal && !r.miniWeather && !r.open && !r.privacyOnly && !r.match && !r.notice && r.gamingActive
+   anchors.fill: parent
+   anchors.leftMargin: 14
+   anchors.rightMargin: 14
+   spacing: 8
+   Rectangle { width: 7; height: 7; radius: 4; color: "#8ff0bb" }
+   Row {
+    spacing: 6
+    Layout.fillWidth: true
+    Text { text: "CPU " + (r.gamingData?.cpu ?? 0) + "%"; color: "#8ff0bb"; font.pixelSize: 12; font.bold: true }
+    Text { text: "·"; color: "#666d80"; font.pixelSize: 12; font.bold: true }
+    Text { text: "GPU " + (r.gamingData?.gpu ?? 0) + "%"; color: "#9bd7ff"; font.pixelSize: 12; font.bold: true }
+   }
+   Item {
+    implicitWidth: 66
+    implicitHeight: 18
+    clip: true
+    Text {
+     anchors.right: parent.right
+     anchors.verticalCenter: parent.verticalCenter
+     text: r.gamingShowFps ? ("FPS " + (r.gamingData?.fps ?? 0)) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
+     color: r.gamingShowFps ? "#ffcf70" : "#c1a0ff"
+     font.pixelSize: 12
+     font.bold: true
+    }
+   }
+  }
   RowLayout{
-   visible:!r.miniFinal && !r.miniWeather && !r.open && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+   visible:!r.miniFinal && !r.miniWeather && !r.open && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice) && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
    Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}

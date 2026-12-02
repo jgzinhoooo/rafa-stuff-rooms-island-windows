@@ -256,8 +256,10 @@ class ConfigApp(tk.Tk):
 
         self.compact = tk.BooleanVar(value=self.config_data["appearance"].get("compact", False))
         self.startup = tk.BooleanVar(value=self.config_data["appearance"].get("start_with_windows", False))
+        self.gaming = tk.BooleanVar(value=self.config_data.get("gaming", {}).get("enabled", True))
         self._check(options, "Modo compacto", self.compact).pack(anchor="w", padx=12, pady=3)
-        self._check(options, "Iniciar automaticamente com o Windows", self.startup).pack(anchor="w", padx=12, pady=(3, 8))
+        self._check(options, "Iniciar automaticamente com o Windows", self.startup).pack(anchor="w", padx=12, pady=3)
+        self._check(options, "Modo Gaming (mostrar CPU, GPU, RAM e FPS ao abrir jogos)", self.gaming).pack(anchor="w", padx=12, pady=(3, 8))
 
         updates = tk.LabelFrame(
             body,
@@ -297,6 +299,7 @@ class ConfigApp(tk.Tk):
         data["appearance"]["position"] = self.position.get()
         data["appearance"]["compact"] = self.compact.get()
         data["appearance"]["start_with_windows"] = self.startup.get()
+        data.setdefault("gaming", {})["enabled"] = self.gaming.get()
         data["updates"]["auto_update"] = self.auto_update.get()
         data["updates"]["force_update"] = self.force_update.get()
         save_config(data)
@@ -324,6 +327,7 @@ class ConfigApp(tk.Tk):
         self.position.set(data["appearance"].get("position", "top-center"))
         self.compact.set(data["appearance"].get("compact", False))
         self.startup.set(data["appearance"].get("start_with_windows", False))
+        self.gaming.set(data.get("gaming", {}).get("enabled", True))
         self.auto_update.set(data["updates"].get("auto_update", True))
         self.force_update.set(data["updates"].get("force_update", False))
         self.status_label.config(text="✓ Padrões restaurados!")
