@@ -46,6 +46,7 @@ class Bridge(QObject):
     appsChanged = Signal("QVariantList")
     updated = Signal("QVariantMap")
     configChanged = Signal("QVariantMap")
+    launcherTriggered = Signal(str)
     updateAvailable = Signal(str)
     updateProgress = Signal("QVariantMap")
     updateFinished = Signal()
@@ -54,6 +55,7 @@ class Bridge(QObject):
     preview = Signal()
     unlocked = Signal()
     on_apply_update = None
+    on_set_launcher_focus = None
 
     @Slot(str, str)
     def act(self, command, player):
@@ -100,6 +102,11 @@ class Bridge(QObject):
             except Exception:
                 self.appsChanged.emit([])
         threading.Thread(target=worker, daemon=True).start()
+
+    @Slot(bool)
+    def setLauncherFocus(self, enabled):
+        if self.on_set_launcher_focus:
+            self.on_set_launcher_focus(bool(enabled))
 
     @Slot(str, str)
     def openApp(self, command, arguments=""):
@@ -383,6 +390,8 @@ def main():
     # QQuickView não fica visível automaticamente no porte Windows.
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
+    launcher_focus_active = False
+
     def ensure_topmost():
         if os.name != "nt" or "--smoke" in sys.argv:
             return
@@ -392,11 +401,34 @@ def main():
                 return
             user32 = ctypes.windll.user32
             ex_style = user32.GetWindowLongW(hwnd, -20)
-            if (ex_style & 0x08000008) != 0x08000008:
-                user32.SetWindowLongW(hwnd, -20, ex_style | 0x08000008)
-            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            target_bits = 0x00000008 if launcher_focus_active else 0x08000008
+            if launcher_focus_active:
+                if (ex_style & 0x08000000) or not (ex_style & 0x00000008):
+                    user32.SetWindowLongW(hwnd, -20, (ex_style & ~0x08000000) | 0x00000008)
+            elif (ex_style & target_bits) != target_bits:
+                user32.SetWindowLongW(hwnd, -20, ex_style | target_bits)
+            flags = 0x0001 | 0x0002 | (0 if launcher_focus_active else 0x0010)
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)
         except Exception:
             pass
+
+    def set_launcher_focus(enabled):
+        nonlocal launcher_focus_active
+        launcher_focus_active = bool(enabled)
+        if "--smoke" in sys.argv:
+            return
+        view.setFlag(Qt.WindowDoesNotAcceptFocus, not launcher_focus_active)
+        ensure_topmost()
+        if launcher_focus_active and os.name == "nt":
+            try:
+                hwnd = int(view.winId())
+                if hwnd:
+                    ctypes.windll.user32.SetForegroundWindow(hwnd)
+                view.requestActivate()
+            except Exception:
+                pass
+
+    bridge.on_set_launcher_focus = set_launcher_focus
 
     if "--smoke" not in sys.argv:
         install_devtools_cmd()
@@ -405,6 +437,42 @@ def main():
         topmost_timer = QTimer()
         topmost_timer.timeout.connect(ensure_topmost)
         topmost_timer.start(1500)
+
+        prev_keys = set()
+        watch_vks = list(range(0x41, 0x5B)) + list(range(0x30, 0x3A))
+
+        def poll_desktop_keys():
+            nonlocal prev_keys
+            if os.name != "nt" or launcher_focus_active:
+                prev_keys.clear()
+                return
+            try:
+                user32 = ctypes.windll.user32
+                fg = user32.GetForegroundWindow()
+                if not fg:
+                    prev_keys.clear()
+                    return
+                buf = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(fg, buf, 64)
+                if buf.value not in ("Progman", "WorkerW"):
+                    prev_keys.clear()
+                    return
+                if any(user32.GetAsyncKeyState(m) & 0x8000 for m in (0x11, 0x12, 0x5B, 0x5C)):
+                    prev_keys.clear()
+                    return
+                down = {vk for vk in watch_vks if user32.GetAsyncKeyState(vk) & 0x8000}
+                fresh = down - prev_keys
+                prev_keys = down
+                if fresh:
+                    vk = min(fresh)
+                    set_launcher_focus(True)
+                    bridge.launcherTriggered.emit(chr(vk).lower())
+            except Exception:
+                pass
+
+        desktop_key_timer = QTimer()
+        desktop_key_timer.timeout.connect(poll_desktop_keys)
+        desktop_key_timer.start(60)
     QTimer.singleShot(0, bridge.refresh_apps)
 
     def place(*args):

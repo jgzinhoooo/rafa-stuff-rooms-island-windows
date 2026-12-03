@@ -37,7 +37,7 @@ foreach ($root in $roots) {
   Get-ChildItem -LiteralPath $root -Filter *.lnk -File -Recurse |
     Sort-Object Name |
     ForEach-Object {
-      if ($result.Count -ge 16) { return }
+      if ($result.Count -ge 120) { return }
       $shortcut = $shell.CreateShortcut($_.FullName)
       $target = $shortcut.TargetPath
       if ([string]::IsNullOrWhiteSpace($target) -or -not (Test-Path -LiteralPath $target)) { return }

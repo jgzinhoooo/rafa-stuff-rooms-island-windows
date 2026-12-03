@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.37
+- Novo **Lançador de Aplicativos animado** na Island (estilo KRunner/Spotlight do Linux): quando nenhum app está selecionado na área de trabalho (`Progman`/`WorkerW`), basta digitar qualquer letra ou número para abrir a busca animada com ícones, filtro instantâneo, navegação por setas e `Enter` para abrir o aplicativo (ou clicar em `⌘` no cabeçalho).
+- Descoberta de aplicativos ampliada para até 120 apps do Menu Iniciar em `apps.py`.
+
 ## v1.0.36 (patch 3)
 - Tempo de exibição do `musicIntroCard` ampliado (`3,8 s` ou ajustado automaticamente ao tamanho do título) antes de abrir o player completo.
 - Quando o nome da música é grande, ele rola até o final, para no fim e então anima a entrada do artista e álbum abaixo.

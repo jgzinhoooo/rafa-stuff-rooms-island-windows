@@ -14,10 +14,15 @@ Item {
     {name:"Steam",command:"",arguments:"",icon:""},
     {name:"Arquivos",command:"",arguments:"",icon:""}
  ]
+ property var allApps: []
  Connections {
     target:islandBridge
     function onAppsChanged(items) {
+        r.allApps = items || []
         if(items && items.length) r.appLaunchers=items.slice(0,4)
+    }
+    function onLauncherTriggered(ch) {
+        r.openLauncher(ch || "")
     }
  }
  property real playhead:0
@@ -128,7 +133,7 @@ Item {
   else musicReturnTimer.stop()
  }
  onOpenChanged: {
-  if (!open) { pregameControls = false; fastReveal = false; musicIntro = false; musicIntroTimer.stop(); introMetaShortTimer.stop(); introMetaAnim.stop(); musicReturnTimer.stop() }
+  if (!open) { pregameControls = false; fastReveal = false; musicIntro = false; musicIntroTimer.stop(); introMetaShortTimer.stop(); introMetaAnim.stop(); musicReturnTimer.stop(); if (launcherMode) closeLauncher(false) }
   else {
    if (closePhase) interruptClose()
    if (playerView) musicReturnTimer.restart()
@@ -504,6 +509,61 @@ Item {
     ScriptAction {script:{r.closePhase=4;resumeCompact.restart()}}
  }
  // onOpenChanged handled above with musicReturnTimer
+ property bool launcherMode: false
+ property string launcherQuery: ""
+ property int launcherIndex: 0
+ property real launcherAnimOpacity: 1
+ property real launcherAnimY: 0
+ readonly property var filteredApps: {
+  const q = (launcherQuery || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
+  const src = r.allApps && r.allApps.length ? r.allApps : r.appLaunchers
+  if (!q) return src.slice(0, 5)
+  const starts = []
+  const contains = []
+  for (const app of src) {
+   const name = String(app.name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+   if (name.startsWith(q)) starts.push(app)
+   else if (name.indexOf(q) >= 0) contains.push(app)
+  }
+  return starts.concat(contains).slice(0, 6)
+ }
+ ParallelAnimation {
+  id: launcherOpenAnim
+  NumberAnimation { target: r; property: "launcherAnimOpacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+  NumberAnimation { target: r; property: "launcherAnimY"; from: -10; to: 0; duration: 220; easing.type: Easing.OutCubic }
+ }
+ function openLauncher(initialText) {
+  if (closePhase) interruptClose()
+  dismiss.stop()
+  r.musicIntro = false
+  musicIntroTimer.stop()
+  r.fastReveal = true
+  r.launcherMode = true
+  r.launcherQuery = String(initialText || "")
+  r.launcherIndex = 0
+  r.launcherAnimOpacity = 0
+  r.launcherAnimY = -10
+  r.open = true
+  islandBridge.setLauncherFocus(true)
+  launcherOpenAnim.restart()
+  launcherInput.forceActiveFocus()
+  launcherInput.cursorPosition = launcherInput.text.length
+ }
+ function closeLauncher(collapseToo) {
+  r.launcherMode = false
+  r.launcherQuery = ""
+  r.launcherIndex = 0
+  islandBridge.setLauncherFocus(false)
+  if (collapseToo && !over.hovered && !r.ringing && !r.stormMessage && !r.spotlight && !r.updatingActive) r.collapse()
+ }
+ function launchSelectedApp(idx) {
+  const list = r.filteredApps
+  if (!list || !list.length) return
+  const item = list[Math.max(0, Math.min(idx, list.length - 1))]
+  if (!item || !item.command) return
+  islandBridge.openApp(item.command, item.arguments || "")
+  r.closeLauncher(true)
+ }
  property bool fastReveal: false
  property bool musicIntro: false
  property real introCoverX: 140
@@ -581,7 +641,7 @@ Item {
  property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.musicIntro&&!r.stormMessage?104:r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?27:27):miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.launcherMode&&!r.stormMessage?launcherPane.implicitHeight:r.musicIntro&&!r.stormMessage?104:r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Behavior on height { enabled: r.open && !r.closePhase; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
@@ -780,7 +840,7 @@ Item {
    GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
   }
   border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
-  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
+  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.launcherMode&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
   TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
   Rectangle {
    anchors.centerIn:parent;width:20;height:20;radius:10
@@ -926,6 +986,126 @@ Item {
   }
   Booking {x:14;y:14;width:parent.width-28;height:127;booking:r.spotlight?.booking;demo:!!r.spotlight?.demo
    visible:!!booking && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  ColumnLayout {
+   id: launcherPane
+   x: 14
+   y: 14 + r.launcherAnimY
+   width: parent.width - 28
+   spacing: 8
+   visible: r.launcherMode && !r.stormMessage && r.unfold > 0.3
+   opacity: r.launcherAnimOpacity
+   Rectangle {
+    Layout.fillWidth: true
+    implicitHeight: 38
+    radius: 12
+    color: "#1b1d28"
+    border.width: 1
+    border.color: launcherInput.activeFocus ? r.accent : "#2f3344"
+    RowLayout {
+     anchors.fill: parent
+     anchors.leftMargin: 12
+     anchors.rightMargin: 10
+     spacing: 8
+     Text { text: "⌘"; color: r.accent; font.pixelSize: 15; font.bold: true }
+     TextField {
+      id: launcherInput
+      Layout.fillWidth: true
+      text: r.launcherQuery
+      onTextChanged: { r.launcherQuery = text; r.launcherIndex = 0 }
+      placeholderText: "Abrir aplicativo..."
+      placeholderTextColor: "#7e869b"
+      color: "white"
+      font.pixelSize: 14
+      background: Item {}
+      selectByMouse: true
+      Keys.onDownPressed: r.launcherIndex = Math.min(Math.max(0, r.filteredApps.length - 1), r.launcherIndex + 1)
+      Keys.onUpPressed: r.launcherIndex = Math.max(0, r.launcherIndex - 1)
+      Keys.onReturnPressed: r.launchSelectedApp(r.launcherIndex)
+      Keys.onEnterPressed: r.launchSelectedApp(r.launcherIndex)
+      Keys.onEscapePressed: r.closeLauncher(true)
+     }
+     Rectangle {
+      implicitWidth: 34
+      implicitHeight: 20
+      radius: 6
+      color: "#262938"
+      Text { anchors.centerIn: parent; text: "ESC"; color: "#9ba3b8"; font.pixelSize: 9; font.bold: true }
+      MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: r.closeLauncher(true) }
+     }
+    }
+   }
+   Item {
+    Layout.fillWidth: true
+    implicitHeight: r.filteredApps.length ? (r.filteredApps.length * 40) : 34
+    Behavior on implicitHeight { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+    Note {
+     visible: !r.filteredApps.length
+     anchors.centerIn: parent
+     text: "Nenhum aplicativo encontrado"
+     color: "#8f96ab"
+    }
+    Rectangle {
+     visible: r.filteredApps.length > 0
+     width: parent.width
+     height: 36
+     radius: 10
+     y: r.launcherIndex * 40
+     color: "#262a3a"
+     border.width: 1
+     border.color: "#394058"
+     Behavior on y { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
+    }
+    Column {
+     width: parent.width
+     spacing: 4
+     Repeater {
+      model: r.filteredApps
+      delegate: Item {
+       required property var modelData
+       required property int index
+       width: parent.width
+       height: 36
+       RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 10
+        anchors.rightMargin: 10
+        spacing: 10
+        Image {
+         visible: !!source
+         Layout.preferredWidth: 24
+         Layout.preferredHeight: 24
+         source: modelData.icon ? ("file:///" + modelData.icon.replace(/\\/g, "/")) : ""
+         sourceSize: Qt.size(64, 64)
+         fillMode: Image.PreserveAspectFit
+         smooth: true
+         mipmap: true
+        }
+        Note {
+         Layout.fillWidth: true
+         text: modelData.name || ""
+         font.bold: index === r.launcherIndex
+         color: index === r.launcherIndex ? "white" : "#d0d5e2"
+        }
+        Text {
+         visible: index === r.launcherIndex
+         text: "Abrir ↵"
+         color: r.accent
+         font.pixelSize: 11
+         font.bold: true
+        }
+       }
+       MouseArea {
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onEntered: r.launcherIndex = index
+        onClicked: r.launchSelectedApp(index)
+       }
+      }
+     }
+    }
+   }
+  }
   Item {
    id: musicIntroCard
    x: 14
@@ -1115,7 +1295,7 @@ Item {
    }
   }
   ColumnLayout{
-   id:pane;visible:!r.musicIntro&&!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open&&!r.musicIntro;opacity:r.musicIntro?0:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
+   id:pane;visible:!r.launcherMode&&!r.musicIntro&&!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open&&!r.musicIntro&&!r.launcherMode;opacity:(r.musicIntro||r.launcherMode)?0:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
    ColumnLayout{
     visible:!!r.stormMessage;Layout.fillWidth:true;spacing:6
     Note{text:r.stormMessage.startsWith("IDAP • ")?"DEFESA CIVIL":"ALERTA DE TEMPO";color:"#ff8b82";font.bold:true;font.letterSpacing:1.2}
@@ -1148,6 +1328,17 @@ Item {
        text: r.notice || (r.s.call ? "Microfone ativo" : r.playerView ? (r.s.media.playing ? "Tocando agora" : "Reprodução pausada") : r.s.low ? "Bateria fraca" : r.s.mute ? "Som silenciado" : (r.activeDevice?.kind === "bt" ? r.activeDevice.name : "Controles rápidos"))
       }
      }
+    }
+    GhostButton {
+     Accessible.name: "Abrir lançador de apps"
+     contentItem: Text {
+      text: "⌘"
+      color: "#e4dcee"
+      font.pixelSize: 15
+      horizontalAlignment: Text.AlignHCenter
+      verticalAlignment: Text.AlignVCenter
+     }
+     onClicked: r.openLauncher("")
     }
     GhostButton {
      visible: r.media && !r.playerView
