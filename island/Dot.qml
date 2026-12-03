@@ -904,6 +904,8 @@ Item {
     spacing: 3
     opacity: r.introTextOpacity
     Note {
+     Layout.fillWidth: true
+     horizontalAlignment: Text.AlignHCenter
      text: "TOCANDO AGORA"
      color: r.accent
      font.pixelSize: 10
@@ -921,6 +923,7 @@ Item {
       readonly property real overflow: Math.max(0, implicitWidth - introSpotTitleWrap.width)
       x: scrollX
       width: Math.max(introSpotTitleWrap.width, implicitWidth)
+      horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
       elide: Text.ElideNone
       font.bold: true
       font.pixelSize: 16
@@ -948,6 +951,7 @@ Item {
       readonly property real overflow: Math.max(0, implicitWidth - introSpotArtistWrap.width)
       x: scrollX
       width: Math.max(introSpotArtistWrap.width, implicitWidth)
+      horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
       elide: Text.ElideNone
       color: "#d4d8e4"
       font.pixelSize: 13
@@ -975,6 +979,7 @@ Item {
       readonly property real overflow: Math.max(0, implicitWidth - introSpotAlbumWrap.width)
       x: scrollX
       width: Math.max(introSpotAlbumWrap.width, implicitWidth)
+      horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
       elide: Text.ElideNone
       color: "#98a0b5"
       font.pixelSize: 11
