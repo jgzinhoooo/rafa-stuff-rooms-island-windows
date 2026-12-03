@@ -13,10 +13,9 @@ from tkinter import messagebox
 
 REPO = "jgzinhoooo/rafa-stuff-rooms-island-windows"
 INSTALL_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Rafa Stuff Rooms" / "Island"
-RELEASE_API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 
 
-def _latest_release_web():
+def latest_release():
     req = urllib.request.Request(
         f"https://github.com/{REPO}/releases/latest",
         headers={"User-Agent": "Island-Installer"},
@@ -34,22 +33,6 @@ def _latest_release_web():
             }
         ],
     }
-
-
-def latest_release():
-    try:
-        request = urllib.request.Request(RELEASE_API, headers={"User-Agent": "Island-Installer"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            releases = json.load(response)
-        candidates = [
-            release for release in releases
-            if not release.get("draft") and release.get("tag_name")
-        ]
-        if candidates:
-            return candidates[0]
-    except Exception:
-        pass
-    return _latest_release_web()
 
 
 def download_package():

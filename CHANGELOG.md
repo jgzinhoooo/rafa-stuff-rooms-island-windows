@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.33
+- Animação rápida de expansão (`fastReveal`, `170 ms`) ao iniciar ou trocar de música, com capa de um lado, rolagem horizontal (marquee) para exibir o nome completo da música, artista e **álbum** (extraído via `album_title`).
+- **Island Installer** agora usa apenas redirecionamento direto (`releases/latest`), funcionando 100% sem chamadas à API do GitHub.
+
 ## v1.0.32
 - Adicionado fallback direto via `github.com/.../releases/latest` no **Island Installer** e no **Updater** para evitar o erro `HTTP Error 403: rate limit exceeded` da API do GitHub.
 

@@ -127,7 +127,7 @@ Item {
   else musicReturnTimer.stop()
  }
  onOpenChanged: {
-  if (!open) { pregameControls = false; musicReturnTimer.stop() }
+  if (!open) { pregameControls = false; fastReveal = false; musicReturnTimer.stop() }
   else {
    if (closePhase) interruptClose()
    if (playerView) musicReturnTimer.restart()
@@ -503,10 +503,11 @@ Item {
     ScriptAction {script:{r.closePhase=4;resumeCompact.restart()}}
  }
  // onOpenChanged handled above with musicReturnTimer
+ property bool fastReveal: false
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
- Behavior on spread { NumberAnimation { duration: r.open ? 320 : 250; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
- Behavior on unfold { NumberAnimation { duration: r.open ? 340 : 220; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
+ Behavior on spread { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 320) : 240; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
+ Behavior on unfold { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 340) : 220; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  property real heldWidth:152
  property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
@@ -624,7 +625,7 @@ Item {
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
    const trackChanged = v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)
-   if(trackChanged)r.manualTools=(r.focusMode==="dot")
+   if(trackChanged){r.manualTools=(r.focusMode==="dot");r.fastReveal=(r.focusMode!=="dot")}
    if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
    if (!r.spotlight && (((r.focusMode!=="dot") && trackChanged) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
@@ -1026,8 +1027,91 @@ Item {
    }
    RowLayout{
     visible:r.playerView
-    Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";sourceSize:Qt.size(168,168);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
-    ColumnLayout{Layout.fillWidth:true;Note{font.bold:true;Layout.fillWidth:true;text:r.s.media.title||""}Note{Layout.fillWidth:true;text:r.s.media.artist||""}}
+    spacing:12
+    Image{visible:!!source;Layout.preferredWidth:58;Layout.preferredHeight:58;source:r.s.media.art||"";sourceSize:Qt.size(174,174);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
+    ColumnLayout{
+     Layout.fillWidth:true
+     spacing:2
+     Item {
+      id: expTitleWrap
+      Layout.fillWidth: true
+      implicitHeight: expTitleTxt.implicitHeight
+      clip: true
+      Note {
+       id: expTitleTxt
+       property real scrollX: 0
+       readonly property real overflow: Math.max(0, implicitWidth - expTitleWrap.width)
+       x: scrollX
+       width: Math.max(expTitleWrap.width, implicitWidth)
+       elide: Text.ElideNone
+       font.bold: true
+       font.pixelSize: 14
+       text: r.s.media.title || ""
+       SequentialAnimation on scrollX {
+        running: r.open && r.playerView && expTitleTxt.overflow > 2
+        loops: Animation.Infinite
+        PauseAnimation { duration: 1100 }
+        NumberAnimation { to: -expTitleTxt.overflow; duration: Math.max(1200, Math.round(expTitleTxt.overflow * 24)); easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 900 }
+        NumberAnimation { to: 0; duration: 450; easing.type: Easing.OutCubic }
+       }
+       onTextChanged: scrollX = 0
+      }
+     }
+     Item {
+      id: expArtistWrap
+      Layout.fillWidth: true
+      implicitHeight: expArtistTxt.implicitHeight
+      clip: true
+      Note {
+       id: expArtistTxt
+       property real scrollX: 0
+       readonly property real overflow: Math.max(0, implicitWidth - expArtistWrap.width)
+       x: scrollX
+       width: Math.max(expArtistWrap.width, implicitWidth)
+       elide: Text.ElideNone
+       color: "#d4d8e4"
+       font.pixelSize: 12
+       text: r.s.media.artist || ""
+       SequentialAnimation on scrollX {
+        running: r.open && r.playerView && expArtistTxt.overflow > 2
+        loops: Animation.Infinite
+        PauseAnimation { duration: 1100 }
+        NumberAnimation { to: -expArtistTxt.overflow; duration: Math.max(1200, Math.round(expArtistTxt.overflow * 24)); easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 900 }
+        NumberAnimation { to: 0; duration: 450; easing.type: Easing.OutCubic }
+       }
+       onTextChanged: scrollX = 0
+      }
+     }
+     Item {
+      id: expAlbumWrap
+      visible: !!(r.s.media.album)
+      Layout.fillWidth: true
+      implicitHeight: expAlbumTxt.implicitHeight
+      clip: true
+      Note {
+       id: expAlbumTxt
+       property real scrollX: 0
+       readonly property real overflow: Math.max(0, implicitWidth - expAlbumWrap.width)
+       x: scrollX
+       width: Math.max(expAlbumWrap.width, implicitWidth)
+       elide: Text.ElideNone
+       color: "#98a0b5"
+       font.pixelSize: 11
+       text: r.s.media.album || ""
+       SequentialAnimation on scrollX {
+        running: r.open && r.playerView && expAlbumTxt.overflow > 2
+        loops: Animation.Infinite
+        PauseAnimation { duration: 1100 }
+        NumberAnimation { to: -expAlbumTxt.overflow; duration: Math.max(1200, Math.round(expAlbumTxt.overflow * 24)); easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 900 }
+        NumberAnimation { to: 0; duration: 450; easing.type: Easing.OutCubic }
+       }
+       onTextChanged: scrollX = 0
+      }
+     }
+    }
     MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:islandBridge.act("open_player",r.s.media.service||"")}
    }
    Note {visible:r.playerView && r.liveMedia;text:"●  AO VIVO";color:"#ff8787";font.bold:true;font.pixelSize:11}

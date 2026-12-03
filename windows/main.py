@@ -280,7 +280,9 @@ async def monitor(bridge, stopping):
                 repeat_mode = getattr(playback, "auto_repeat_mode", None)
                 loop_name = "Track" if repeat_mode == 2 else ("List" if repeat_mode == 1 else "None")
                 media = dict(service=session.source_app_user_model_id, title=props.title,
-                             artist=props.artist, art=last_art,
+                             artist=props.artist,
+                             album=getattr(props, "album_title", "") or "",
+                             art=last_art,
                              loop=loop_name,
                              playing=int(playback.playback_status) == 4,
                              length=clock.end_time.total_seconds(),
