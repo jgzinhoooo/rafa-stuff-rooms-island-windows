@@ -1,5 +1,11 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.34
+- Nova sequência animada ao iniciar ou trocar de música:
+  1. Primeiro expande rapidamente sem botões, deslizando a capa para a esquerda enquanto título, artista e álbum surgem animados na direita (com rolagem horizontal para texto longo).
+  2. Em seguida transiciona para o modo multimídia completo com controles e barra de progresso.
+  3. Por fim recolhe normalmente de volta ao modo padrão.
+
 ## v1.0.33
 - Animação rápida de expansão (`fastReveal`, `170 ms`) ao iniciar ou trocar de música, com capa de um lado, rolagem horizontal (marquee) para exibir o nome completo da música, artista e **álbum** (extraído via `album_title`).
 - **Island Installer** agora usa apenas redirecionamento direto (`releases/latest`), funcionando 100% sem chamadas à API do GitHub.

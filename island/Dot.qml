@@ -44,7 +44,7 @@ Item {
  readonly property bool dotOnly: focusMode === "dot"
  readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
- readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.notice && (r.focusMode === "jogos" || (!r.match && (!r.media || !r.s.media.playing)) || r.gamingPreview)
+ readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.notice && !r.musicIntro && (r.focusMode === "jogos" || (!r.match && (!r.media || !r.s.media.playing)) || r.gamingPreview)
  Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:gamingFlipAnim.restart()}
  SequentialAnimation {
   id: gamingFlipAnim
@@ -451,7 +451,7 @@ Item {
  readonly property color homeInk:crestColor(homeColors,"#476271")
  readonly property color awayInk:crestColor(awayColors,"#725463")
  readonly property bool teamSkin:!!match && !stormMessage && !celebrating && !drawn && !notice
- readonly property bool musicSkin:!teamSkin && !stormMessage && !celebrating && !drawn && media && !!s.media.art && (open?playerView:!!summary && summary===s.media.title)
+ readonly property bool musicSkin:!teamSkin && !stormMessage && !celebrating && !drawn && media && !!s.media.art && (open?playerView:(r.musicIntro || (!!summary && summary===s.media.title)))
  readonly property color coverInk:albumColors.ready?albumColors.dominant:albumAccent
  readonly property color baseLeft:privacyOnly?(micIndicator?"#17563f":"#163f4d"):teamSkin?shade(homeInk,0.53):musicSkin?shade(coverInk,0.55):open?shade(accent,0.13):"#000000"
  readonly property color baseRight:privacyOnly?(cameraIndicator?"#13575b":"#102d27"):teamSkin?shade(awayInk,0.39):musicSkin?shade(albumAccent,0.32):open?"#090a0e":"#000000"
@@ -504,15 +504,56 @@ Item {
  }
  // onOpenChanged handled above with musicReturnTimer
  property bool fastReveal: false
+ property bool musicIntro: false
+ property real introCoverX: 0
+ property real introCoverOpacity: 1
+ property real introTextX: 0
+ property real introTextOpacity: 1
+ Timer {
+  id: musicIntroTimer
+  interval: 2100
+  onTriggered: {
+   if (r.musicIntro) {
+    r.musicIntro = false
+    r.manualTools = false
+    r.fastReveal = true
+    r.reveal()
+   }
+  }
+ }
+ ParallelAnimation {
+  id: musicIntroAnim
+  NumberAnimation { target: r; property: "introCoverX"; from: 28; to: 0; duration: 240; easing.type: Easing.OutCubic }
+  NumberAnimation { target: r; property: "introCoverOpacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
+  SequentialAnimation {
+   PauseAnimation { duration: 60 }
+   ParallelAnimation {
+    NumberAnimation { target: r; property: "introTextX"; from: 22; to: 0; duration: 240; easing.type: Easing.OutCubic }
+    NumberAnimation { target: r; property: "introTextOpacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+   }
+  }
+ }
+ function startMusicIntro() {
+  if (closePhase) interruptClose()
+  dismiss.stop()
+  r.open = false
+  r.musicIntro = true
+  r.introCoverX = 28
+  r.introCoverOpacity = 0
+  r.introTextX = 22
+  r.introTextOpacity = 0
+  musicIntroAnim.restart()
+  musicIntroTimer.restart()
+ }
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
  Behavior on spread { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 320) : 240; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  Behavior on unfold { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 340) : 220; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  property real heldWidth:152
- property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
- Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
+ property real baseWidth: closePhase>=2?20:r.musicIntro?286:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
+ Behavior on baseWidth { NumberAnimation { duration: r.musicIntro ? 180 : 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:r.musicIntro?54:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
@@ -625,9 +666,10 @@ Item {
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
    const trackChanged = v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)
-   if(trackChanged){r.manualTools=(r.focusMode==="dot");r.fastReveal=(r.focusMode!=="dot")}
+   if(trackChanged)r.manualTools=(r.focusMode==="dot")
    if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
-   if (!r.spotlight && (((r.focusMode!=="dot") && trackChanged) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
+   if (!r.spotlight && (r.focusMode!=="dot") && trackChanged) r.startMusicIntro()
+   else if (!r.spotlight && ((v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
    if(r.deviceIndex >= r.deviceList.length){r.deviceIndex=0}
@@ -677,7 +719,7 @@ Item {
    GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
   }
   border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
-  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
+  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
   TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
   Rectangle {
    anchors.centerIn:parent;width:20;height:20;radius:10
@@ -730,8 +772,85 @@ Item {
     }
    }
   }
+  RowLayout {
+   visible: !r.miniFinal && !r.miniWeather && !r.open && r.musicIntro && !r.privacyOnly && !r.notice
+   anchors.fill: parent
+   anchors.leftMargin: 12
+   anchors.rightMargin: 14
+   spacing: 10
+   Image {
+    visible: !!source
+    Layout.preferredWidth: 38
+    Layout.preferredHeight: 38
+    source: r.s.media.art || ""
+    sourceSize: Qt.size(114, 114)
+    fillMode: Image.PreserveAspectCrop
+    smooth: true
+    mipmap: true
+    opacity: r.introCoverOpacity
+    transform: Translate { x: r.introCoverX }
+   }
+   ColumnLayout {
+    Layout.fillWidth: true
+    spacing: 1
+    opacity: r.introTextOpacity
+    transform: Translate { x: r.introTextX }
+    Item {
+     id: introTitleWrap
+     Layout.fillWidth: true
+     implicitHeight: introTitleTxt.implicitHeight
+     clip: true
+     Note {
+      id: introTitleTxt
+      property real scrollX: 0
+      readonly property real overflow: Math.max(0, implicitWidth - introTitleWrap.width)
+      x: scrollX
+      width: Math.max(introTitleWrap.width, implicitWidth)
+      elide: Text.ElideNone
+      font.bold: true
+      font.pixelSize: 13
+      text: r.s.media.title || ""
+      SequentialAnimation on scrollX {
+       running: r.musicIntro && !r.open && introTitleTxt.overflow > 2
+       loops: Animation.Infinite
+       PauseAnimation { duration: 600 }
+       NumberAnimation { to: -introTitleTxt.overflow; duration: Math.max(900, Math.round(introTitleTxt.overflow * 20)); easing.type: Easing.InOutSine }
+       PauseAnimation { duration: 600 }
+       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      }
+      onTextChanged: scrollX = 0
+     }
+    }
+    Item {
+     id: introSubWrap
+     Layout.fillWidth: true
+     implicitHeight: introSubTxt.implicitHeight
+     clip: true
+     Note {
+      id: introSubTxt
+      property real scrollX: 0
+      readonly property real overflow: Math.max(0, implicitWidth - introSubWrap.width)
+      x: scrollX
+      width: Math.max(introSubWrap.width, implicitWidth)
+      elide: Text.ElideNone
+      color: "#c8cedb"
+      font.pixelSize: 11
+      text: [r.s.media.artist, r.s.media.album].filter(Boolean).join(" · ")
+      SequentialAnimation on scrollX {
+       running: r.musicIntro && !r.open && introSubTxt.overflow > 2
+       loops: Animation.Infinite
+       PauseAnimation { duration: 600 }
+       NumberAnimation { to: -introSubTxt.overflow; duration: Math.max(900, Math.round(introSubTxt.overflow * 20)); easing.type: Easing.InOutSine }
+       PauseAnimation { duration: 600 }
+       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      }
+      onTextChanged: scrollX = 0
+     }
+    }
+   }
+  }
   RowLayout{
-   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && !r.musicIntro && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
    Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";sourceSize:Qt.size(96,96);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
