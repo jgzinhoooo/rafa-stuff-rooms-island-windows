@@ -127,7 +127,7 @@ Item {
   else musicReturnTimer.stop()
  }
  onOpenChanged: {
-  if (!open) { pregameControls = false; fastReveal = false; musicReturnTimer.stop() }
+  if (!open) { pregameControls = false; fastReveal = false; musicIntro = false; musicIntroTimer.stop(); musicReturnTimer.stop() }
   else {
    if (closePhase) interruptClose()
    if (playerView) musicReturnTimer.restart()
@@ -505,55 +505,66 @@ Item {
  // onOpenChanged handled above with musicReturnTimer
  property bool fastReveal: false
  property bool musicIntro: false
- property real introCoverX: 0
+ property real introCoverX: 140
+ property real introCoverScale: 1
  property real introCoverOpacity: 1
  property real introTextX: 0
  property real introTextOpacity: 1
  Timer {
   id: musicIntroTimer
-  interval: 2100
+  interval: 2400
   onTriggered: {
    if (r.musicIntro) {
     r.musicIntro = false
     r.manualTools = false
-    r.fastReveal = true
-    r.reveal()
+    r.fastReveal = false
+    dismiss.restart()
    }
   }
  }
- ParallelAnimation {
+ SequentialAnimation {
   id: musicIntroAnim
-  NumberAnimation { target: r; property: "introCoverX"; from: 28; to: 0; duration: 240; easing.type: Easing.OutCubic }
-  NumberAnimation { target: r; property: "introCoverOpacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
-  SequentialAnimation {
-   PauseAnimation { duration: 60 }
-   ParallelAnimation {
-    NumberAnimation { target: r; property: "introTextX"; from: 22; to: 0; duration: 240; easing.type: Easing.OutCubic }
-    NumberAnimation { target: r; property: "introTextOpacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "introCoverScale"; from: 0.65; to: 1.0; duration: 190; easing.type: Easing.OutBack }
+   NumberAnimation { target: r; property: "introCoverOpacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+  }
+  PauseAnimation { duration: 140 }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "introCoverX"; from: 140; to: 0; duration: 300; easing.type: Easing.OutCubic }
+   SequentialAnimation {
+    PauseAnimation { duration: 70 }
+    ParallelAnimation {
+     NumberAnimation { target: r; property: "introTextX"; from: 28; to: 0; duration: 260; easing.type: Easing.OutCubic }
+     NumberAnimation { target: r; property: "introTextOpacity"; from: 0; to: 1; duration: 220; easing.type: Easing.OutCubic }
+    }
    }
   }
  }
  function startMusicIntro() {
   if (closePhase) interruptClose()
   dismiss.stop()
-  r.open = false
   r.musicIntro = true
-  r.introCoverX = 28
+  r.manualTools = false
+  r.fastReveal = true
+  r.introCoverX = 140
+  r.introCoverScale = 0.65
   r.introCoverOpacity = 0
-  r.introTextX = 22
+  r.introTextX = 28
   r.introTextOpacity = 0
+  r.open = true
   musicIntroAnim.restart()
   musicIntroTimer.restart()
  }
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
- Behavior on spread { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 320) : 240; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
- Behavior on unfold { NumberAnimation { duration: r.open ? (r.fastReveal ? 170 : 340) : 220; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
+ Behavior on spread { NumberAnimation { duration: r.open ? (r.fastReveal ? 180 : 320) : 240; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
+ Behavior on unfold { NumberAnimation { duration: r.open ? (r.fastReveal ? 180 : 340) : 220; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  property real heldWidth:152
- property real baseWidth: closePhase>=2?20:r.musicIntro?286:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
- Behavior on baseWidth { NumberAnimation { duration: r.musicIntro ? 180 : 240; easing.type: Easing.OutQuint } }
+ property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
+ Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:r.musicIntro?54:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.musicIntro&&!r.stormMessage?104:r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ Behavior on height { enabled: r.open && !r.closePhase; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
@@ -772,85 +783,8 @@ Item {
     }
    }
   }
-  RowLayout {
-   visible: !r.miniFinal && !r.miniWeather && !r.open && r.musicIntro && !r.privacyOnly && !r.notice
-   anchors.fill: parent
-   anchors.leftMargin: 12
-   anchors.rightMargin: 14
-   spacing: 10
-   Image {
-    visible: !!source
-    Layout.preferredWidth: 38
-    Layout.preferredHeight: 38
-    source: r.s.media.art || ""
-    sourceSize: Qt.size(114, 114)
-    fillMode: Image.PreserveAspectCrop
-    smooth: true
-    mipmap: true
-    opacity: r.introCoverOpacity
-    transform: Translate { x: r.introCoverX }
-   }
-   ColumnLayout {
-    Layout.fillWidth: true
-    spacing: 1
-    opacity: r.introTextOpacity
-    transform: Translate { x: r.introTextX }
-    Item {
-     id: introTitleWrap
-     Layout.fillWidth: true
-     implicitHeight: introTitleTxt.implicitHeight
-     clip: true
-     Note {
-      id: introTitleTxt
-      property real scrollX: 0
-      readonly property real overflow: Math.max(0, implicitWidth - introTitleWrap.width)
-      x: scrollX
-      width: Math.max(introTitleWrap.width, implicitWidth)
-      elide: Text.ElideNone
-      font.bold: true
-      font.pixelSize: 13
-      text: r.s.media.title || ""
-      SequentialAnimation on scrollX {
-       running: r.musicIntro && !r.open && introTitleTxt.overflow > 2
-       loops: Animation.Infinite
-       PauseAnimation { duration: 600 }
-       NumberAnimation { to: -introTitleTxt.overflow; duration: Math.max(900, Math.round(introTitleTxt.overflow * 20)); easing.type: Easing.InOutSine }
-       PauseAnimation { duration: 600 }
-       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
-      }
-      onTextChanged: scrollX = 0
-     }
-    }
-    Item {
-     id: introSubWrap
-     Layout.fillWidth: true
-     implicitHeight: introSubTxt.implicitHeight
-     clip: true
-     Note {
-      id: introSubTxt
-      property real scrollX: 0
-      readonly property real overflow: Math.max(0, implicitWidth - introSubWrap.width)
-      x: scrollX
-      width: Math.max(introSubWrap.width, implicitWidth)
-      elide: Text.ElideNone
-      color: "#c8cedb"
-      font.pixelSize: 11
-      text: [r.s.media.artist, r.s.media.album].filter(Boolean).join(" · ")
-      SequentialAnimation on scrollX {
-       running: r.musicIntro && !r.open && introSubTxt.overflow > 2
-       loops: Animation.Infinite
-       PauseAnimation { duration: 600 }
-       NumberAnimation { to: -introSubTxt.overflow; duration: Math.max(900, Math.round(introSubTxt.overflow * 20)); easing.type: Easing.InOutSine }
-       PauseAnimation { duration: 600 }
-       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
-      }
-      onTextChanged: scrollX = 0
-     }
-    }
-   }
-  }
   RowLayout{
-   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && !r.musicIntro && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
    Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";sourceSize:Qt.size(96,96);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
@@ -942,6 +876,122 @@ Item {
   }
   Booking {x:14;y:14;width:parent.width-28;height:127;booking:r.spotlight?.booking;demo:!!r.spotlight?.demo
    visible:!!booking && !r.ringing && !r.stormMessage && r.unfold>0.3}
+  Item {
+   id: musicIntroCard
+   x: 14
+   y: 14
+   width: parent.width - 28
+   height: 104
+   visible: r.musicIntro && !r.ringing && !r.stormMessage && !r.updatingActive && r.unfold > 0.3
+   Image {
+    id: introArt
+    x: r.introCoverX
+    anchors.verticalCenter: parent.verticalCenter
+    width: 82
+    height: 82
+    source: r.s.media.art || ""
+    sourceSize: Qt.size(246, 246)
+    fillMode: Image.PreserveAspectCrop
+    smooth: true
+    mipmap: true
+    scale: r.introCoverScale
+    opacity: r.introCoverOpacity
+   }
+   ColumnLayout {
+    x: 96 + r.introTextX
+    width: parent.width - 96
+    anchors.verticalCenter: parent.verticalCenter
+    spacing: 3
+    opacity: r.introTextOpacity
+    Note {
+     text: "TOCANDO AGORA"
+     color: r.accent
+     font.pixelSize: 10
+     font.bold: true
+     font.letterSpacing: 1.3
+    }
+    Item {
+     id: introSpotTitleWrap
+     Layout.fillWidth: true
+     implicitHeight: introSpotTitle.implicitHeight
+     clip: true
+     Note {
+      id: introSpotTitle
+      property real scrollX: 0
+      readonly property real overflow: Math.max(0, implicitWidth - introSpotTitleWrap.width)
+      x: scrollX
+      width: Math.max(introSpotTitleWrap.width, implicitWidth)
+      elide: Text.ElideNone
+      font.bold: true
+      font.pixelSize: 16
+      color: "white"
+      text: r.s.media.title || ""
+      SequentialAnimation on scrollX {
+       running: r.musicIntro && r.open && introSpotTitle.overflow > 2
+       loops: Animation.Infinite
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: -introSpotTitle.overflow; duration: Math.max(950, Math.round(introSpotTitle.overflow * 20)); easing.type: Easing.InOutSine }
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      }
+      onTextChanged: scrollX = 0
+     }
+    }
+    Item {
+     id: introSpotArtistWrap
+     Layout.fillWidth: true
+     implicitHeight: introSpotArtist.implicitHeight
+     clip: true
+     Note {
+      id: introSpotArtist
+      property real scrollX: 0
+      readonly property real overflow: Math.max(0, implicitWidth - introSpotArtistWrap.width)
+      x: scrollX
+      width: Math.max(introSpotArtistWrap.width, implicitWidth)
+      elide: Text.ElideNone
+      color: "#d4d8e4"
+      font.pixelSize: 13
+      text: r.s.media.artist || ""
+      SequentialAnimation on scrollX {
+       running: r.musicIntro && r.open && introSpotArtist.overflow > 2
+       loops: Animation.Infinite
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: -introSpotArtist.overflow; duration: Math.max(950, Math.round(introSpotArtist.overflow * 20)); easing.type: Easing.InOutSine }
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      }
+      onTextChanged: scrollX = 0
+     }
+    }
+    Item {
+     id: introSpotAlbumWrap
+     visible: !!(r.s.media.album)
+     Layout.fillWidth: true
+     implicitHeight: introSpotAlbum.implicitHeight
+     clip: true
+     Note {
+      id: introSpotAlbum
+      property real scrollX: 0
+      readonly property real overflow: Math.max(0, implicitWidth - introSpotAlbumWrap.width)
+      x: scrollX
+      width: Math.max(introSpotAlbumWrap.width, implicitWidth)
+      elide: Text.ElideNone
+      color: "#98a0b5"
+      font.pixelSize: 11
+      text: r.s.media.album || ""
+      SequentialAnimation on scrollX {
+       running: r.musicIntro && r.open && introSpotAlbum.overflow > 2
+       loops: Animation.Infinite
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: -introSpotAlbum.overflow; duration: Math.max(950, Math.round(introSpotAlbum.overflow * 20)); easing.type: Easing.InOutSine }
+       PauseAnimation { duration: 700 }
+       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      }
+      onTextChanged: scrollX = 0
+     }
+    }
+   }
+  }
   Goal {x:14;y:14;width:parent.width-28;height:127
    game:r.spotlight?.goal?r.spotlight:null
    visible:!!game && !r.ringing && !r.stormMessage && r.unfold>0.3}
@@ -1028,7 +1078,7 @@ Item {
    }
   }
   ColumnLayout{
-   id:pane;visible:!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open;opacity:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
+   id:pane;visible:!r.musicIntro&&!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open&&!r.musicIntro;opacity:r.musicIntro?0:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
    ColumnLayout{
     visible:!!r.stormMessage;Layout.fillWidth:true;spacing:6
     Note{text:r.stormMessage.startsWith("IDAP • ")?"DEFESA CIVIL":"ALERTA DE TEMPO";color:"#ff8b82";font.bold:true;font.letterSpacing:1.2}
