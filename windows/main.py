@@ -12,7 +12,7 @@ import tempfile
 import threading
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QSurfaceFormat
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QSurfaceFormat
 from PySide6.QtQuick import QQuickView
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
@@ -328,6 +328,12 @@ def main():
     app.setOrganizationName("Rafa Stuff Rooms")
     app.setApplicationName("Island")
     app.setQuitOnLastWindowClosed(False)
+    font_path = RESOURCE_ROOT / "island" / "fonts" / "PlusJakartaSans.ttf"
+    if font_path.is_file():
+        font_id = QFontDatabase.addApplicationFont(str(font_path))
+        families = QFontDatabase.applicationFontFamilies(font_id) if font_id >= 0 else []
+        if families:
+            app.setFont(QFont(families[0], 10))
     settings = load_config()
     if settings.get("appearance", {}).get("start_with_windows", False):
         set_startup_enabled(True)

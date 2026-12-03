@@ -61,12 +61,12 @@ foreach ($root in $roots) {
 
       $bytes = [Text.Encoding]::UTF8.GetBytes($target)
       $hash = [Convert]::ToBase64String($bytes).TrimEnd("=").Replace("/", "_").Replace("+", "-")
-      $iconFile = Join-Path $cache ($hash + "-64.png")
+      $iconFile = Join-Path $cache ($hash + "-128.png")
       if (-not (Test-Path -LiteralPath $iconFile)) {
         try {
           $hIcons = New-Object IntPtr[] 1
           $ids = New-Object uint32[] 1
-          $count = [IconExtractor]::PrivateExtractIcons($iconPath, $iconIndex, 64, 64, $hIcons, $ids, 1, 0)
+          $count = [IconExtractor]::PrivateExtractIcons($iconPath, $iconIndex, 128, 128, $hIcons, $ids, 1, 0)
           if ($count -gt 0 -and $hIcons[0] -ne [IntPtr]::Zero) {
             $icon = [Drawing.Icon]::FromHandle($hIcons[0])
             $bitmap = $icon.ToBitmap()

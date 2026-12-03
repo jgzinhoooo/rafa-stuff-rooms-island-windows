@@ -695,14 +695,14 @@ Item {
    visible:!r.miniFinal && !r.miniWeather && !r.open && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice) && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
-   Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
+   Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";sourceSize:Qt.size(96,96);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
    RowLayout {
     visible:!r.privacyOnly&&!!r.match&&!r.notice;Layout.fillWidth:true;spacing:5
-    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.home.logo||"";fillMode:Image.PreserveAspectFit}
+    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.home.logo||"";sourceSize:Qt.size(72,72);fillMode:Image.PreserveAspectFit;smooth:true;mipmap:true}
     Note {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:48;text:r.match?.home.name||""}
     Note {font.bold:true;text:r.match?r.match.home.goals+" : "+r.match.away.goals:""}
     Note {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:48;horizontalAlignment:Text.AlignRight;text:r.match?.away.name||""}
-    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.away.logo||"";fillMode:Image.PreserveAspectFit}
+    Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.away.logo||"";sourceSize:Qt.size(72,72);fillMode:Image.PreserveAspectFit;smooth:true;mipmap:true}
     Note {font.pixelSize:11;color:"#bfc6ce";text:r.matchClock}
    }
    Item {
@@ -984,7 +984,7 @@ Item {
    }
    RowLayout{
     visible:r.playerView
-    Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";fillMode:Image.PreserveAspectCrop}
+    Image{visible:!!source;Layout.preferredWidth:56;Layout.preferredHeight:56;source:r.s.media.art||"";sourceSize:Qt.size(168,168);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
     ColumnLayout{Layout.fillWidth:true;Note{font.bold:true;Layout.fillWidth:true;text:r.s.media.title||""}Note{Layout.fillWidth:true;text:r.s.media.artist||""}}
     MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:islandBridge.act("open_player",r.s.media.service||"")}
    }
@@ -1100,10 +1100,11 @@ Item {
         anchors.centerIn:parent
         width:24;height:24
         source:modelData.icon||""
-        sourceSize:Qt.size(64,64)
+        sourceSize:Qt.size(128,128)
         fillMode:Image.PreserveAspectFit
         visible:source!==""
         smooth:true
+        mipmap:true
        }
        Text {
         anchors.centerIn:parent
