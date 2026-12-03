@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.29
+- Nos modos **`jogos`** e **`futebol`**, o placar/stats permanecem visíveis continuamente e a multimídia aparece apenas por alguns segundos quando a música muda.
+- Removido o aviso repetitivo de 30 minutos no modo **`futebol`**, já que o placar fica visível o tempo todo na pílula.
+
 ## v1.0.28
 - Adicionada opção **`futebol`** na **Preferência de exibição** (`multimidia`, `dot`, `jogos`, `futebol`).
 - Corrigida a prioridade dos modos **`jogos`** e **`futebol`** para aparecerem na pílula mesmo quando há música tocando.

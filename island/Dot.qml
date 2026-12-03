@@ -386,7 +386,7 @@ Item {
                 const last=previous[m.id]?.summaryAt || timestamp
                 const due=timestamp-last>=30*60*1000
                 active[m.id]={home:{goals:m.home.goals},away:{goals:m.away.goals},summaryAt:due?timestamp:last}
-                if(due && !goals.concat(cards).some(event=>event.id===m.id))summaries.push(m)
+                if(due && r.focusMode !== "futebol" && !goals.concat(cards).some(event=>event.id===m.id))summaries.push(m)
             }
             for(const g of goals)g.alertKey=g.id+"/"+g.goal.club+"/"+g.goal.minute+"/"+g.goal.seconds+"/"+timestamp+"/"+goals.indexOf(g)
             const subHistory={}
@@ -623,9 +623,10 @@ Item {
    if(v.call&&!r.s.call){r.since=Date.now();r.now=r.since}
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
-   if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=(r.focusMode!=="multimidia")
+   const trackChanged = v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)
+   if(trackChanged)r.manualTools=(r.focusMode==="dot")
    if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
-   if (!r.spotlight && (((r.focusMode==="multimidia") && v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
+   if (!r.spotlight && (((r.focusMode!=="dot") && trackChanged) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
    if(r.deviceIndex >= r.deviceList.length){r.deviceIndex=0}
