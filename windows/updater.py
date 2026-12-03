@@ -78,25 +78,44 @@ def _record_failed_version(version, reason):
     _log(f"[updater] blocked version {version}: {reason}")
 
 
-def _latest_release():
+def _latest_release_web():
     request = urllib.request.Request(
-        RELEASE_API,
-        headers={"User-Agent": "Island-Updater", "Accept": "application/vnd.github+json"},
+        f"https://github.com/{REPO}/releases/latest",
+        headers={"User-Agent": "Island-Updater"},
     )
     with urllib.request.urlopen(request, timeout=15) as response:
-        releases = json.load(response)
+        tag = response.geturl().rstrip("/").rsplit("/", 1)[-1]
+    if not tag or tag == "latest":
+        return None, None
+    asset = {
+        "name": "Island-Windows.zip",
+        "browser_download_url": f"https://github.com/{REPO}/releases/latest/download/Island-Windows.zip",
+    }
+    return {"tag_name": tag, "body": "", "assets": [asset]}, asset
 
-    for release in releases:
-        if release.get("draft") or not release.get("tag_name"):
-            continue
-        asset = next(
-            (item for item in release.get("assets", [])
-             if item.get("name") == "Island-Windows.zip"),
-            None,
+
+def _latest_release():
+    try:
+        request = urllib.request.Request(
+            RELEASE_API,
+            headers={"User-Agent": "Island-Updater", "Accept": "application/vnd.github+json"},
         )
-        if asset:
-            return release, asset
-    return None, None
+        with urllib.request.urlopen(request, timeout=15) as response:
+            releases = json.load(response)
+
+        for release in releases:
+            if release.get("draft") or not release.get("tag_name"):
+                continue
+            asset = next(
+                (item for item in release.get("assets", [])
+                 if item.get("name") == "Island-Windows.zip"),
+                None,
+            )
+            if asset:
+                return release, asset
+    except Exception:
+        pass
+    return _latest_release_web()
 
 
 def _verify_sha256(release, archive):

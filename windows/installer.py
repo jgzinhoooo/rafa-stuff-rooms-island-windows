@@ -16,17 +16,40 @@ INSTALL_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Rafa Stuff Ro
 RELEASE_API = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
 
 
+def _latest_release_web():
+    req = urllib.request.Request(
+        f"https://github.com/{REPO}/releases/latest",
+        headers={"User-Agent": "Island-Installer"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        tag = resp.geturl().rstrip("/").rsplit("/", 1)[-1]
+    if not tag or tag == "latest":
+        raise RuntimeError("Não foi possível identificar a versão mais recente.")
+    return {
+        "tag_name": tag,
+        "assets": [
+            {
+                "name": "Island-Windows.zip",
+                "browser_download_url": f"https://github.com/{REPO}/releases/latest/download/Island-Windows.zip",
+            }
+        ],
+    }
+
+
 def latest_release():
-    request = urllib.request.Request(RELEASE_API, headers={"User-Agent": "Island-Installer"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        releases = json.load(response)
-    candidates = [
-        release for release in releases
-        if not release.get("draft") and release.get("tag_name")
-    ]
-    if not candidates:
-        raise RuntimeError("Nenhuma release publicada foi encontrada.")
-    return candidates[0]
+    try:
+        request = urllib.request.Request(RELEASE_API, headers={"User-Agent": "Island-Installer"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            releases = json.load(response)
+        candidates = [
+            release for release in releases
+            if not release.get("draft") and release.get("tag_name")
+        ]
+        if candidates:
+            return candidates[0]
+    except Exception:
+        pass
+    return _latest_release_web()
 
 
 def download_package():

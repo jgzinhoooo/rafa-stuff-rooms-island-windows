@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.32
+- Adicionado fallback direto via `github.com/.../releases/latest` no **Island Installer** e no **Updater** para evitar o erro `HTTP Error 403: rate limit exceeded` da API do GitHub.
+
 ## v1.0.31
 - Reforçada a prioridade de sobreposição no Windows (`HWND_TOPMOST` + `WS_EX_NOACTIVATE` via `SetWindowPos`) para manter a Island sempre na frente dos aplicativos e jogos em tela cheia sem roubar foco.
 
