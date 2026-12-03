@@ -39,8 +39,12 @@ Item {
  property bool gamingShowFps:false
  property real gamingMetricY:0
  property real gamingMetricOpacity:1
+ property var cfg: (typeof islandConfig==="object" && islandConfig) ? islandConfig : ({})
+ readonly property string focusMode: (cfg?.appearance?.focus_mode) ? String(cfg.appearance.focus_mode) : "multimidia"
+ readonly property bool dotOnly: focusMode === "dot"
  readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
+ readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.match && !r.notice && (r.focusMode === "jogos" || !r.media || !r.s.media.playing || r.gamingPreview)
  Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:gamingFlipAnim.restart()}
  SequentialAnimation {
   id: gamingFlipAnim
@@ -504,10 +508,10 @@ Item {
  Behavior on spread { NumberAnimation { duration: r.open ? 320 : 250; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
  Behavior on unfold { NumberAnimation { duration: r.open ? 340 : 220; easing.type: r.open ? Easing.OutQuint : Easing.InOutCubic } }
  property real heldWidth:152
- property real baseWidth: closePhase>=2?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : (r.gamingActive && !r.match && !r.notice) ? 268 : summary ? (privacyLabel?280:246) : 20
+ property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:miniFinal?27:miniWeather?32:privacyOnly?28:(r.gamingActive&&!r.match&&!r.notice)?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+ height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?27:miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
@@ -588,6 +592,9 @@ Item {
     const pregameDemo=Object.assign({},quarters,{id:"preview-pregame",pregame:true,date:new Date(Date.now()+900000).toISOString()})
     r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
   }
+  function onConfigChanged(c){
+   r.cfg=c||({})
+  }
   function onUpdateAvailable(ver){
    r.availableUpdate=String(ver||"")
    if(r.availableUpdate)r.reveal()
@@ -616,9 +623,9 @@ Item {
    if(v.call&&!r.s.call){r.since=Date.now();r.now=r.since}
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
-   if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=false
+   if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=(r.focusMode!=="multimidia")
    if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
-   if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
+   if (!r.spotlight && (((r.focusMode==="multimidia") && v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
    if(r.deviceIndex >= r.deviceList.length){r.deviceIndex=0}
@@ -693,7 +700,7 @@ Item {
    Note {anchors.verticalCenter:parent.verticalCenter;text:(r.spotlight?.weather?.temp??"")+" °C";font.bold:true}
   }
   RowLayout {
-   visible: !r.miniFinal && !r.miniWeather && !r.open && !r.privacyOnly && !r.match && !r.notice && r.gamingActive
+   visible: !r.miniFinal && !r.miniWeather && !r.open && r.showGamingPill
    anchors.fill: parent
    anchors.leftMargin: 14
    anchors.rightMargin: 14
@@ -722,7 +729,7 @@ Item {
    }
   }
   RowLayout{
-   visible:!r.miniFinal && !r.miniWeather && !r.open && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice) && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
    Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";sourceSize:Qt.size(96,96);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}

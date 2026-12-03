@@ -44,6 +44,7 @@ class Bridge(QObject):
     # Without declaring it, QQuickView fails while loading Dot.qml on Windows.
     appsChanged = Signal("QVariantList")
     updated = Signal("QVariantMap")
+    configChanged = Signal("QVariantMap")
     updateAvailable = Signal(str)
     updateProgress = Signal("QVariantMap")
     updateFinished = Signal()
@@ -516,6 +517,7 @@ def main():
         settings.clear()
         settings.update(updated)
         view.rootContext().setContextProperty("islandConfig", settings)
+        bridge.configChanged.emit(settings)
         startup_action.blockSignals(True)
         startup_action.setChecked(is_startup_enabled() or bool(settings.get("appearance", {}).get("start_with_windows", False)))
         startup_action.blockSignals(False)

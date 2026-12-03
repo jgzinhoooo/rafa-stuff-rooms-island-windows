@@ -254,6 +254,18 @@ class ConfigApp(tk.Tk):
         self.position.set(self.config_data["appearance"].get("position", "top-center"))
         self.position.pack(side="left", padx=16)
 
+        focus_row = tk.Frame(options, bg="#11131a")
+        focus_row.pack(fill="x", padx=12, pady=(4, 4))
+        self._label(focus_row, "Preferência de exibição").pack(side="left")
+        self.focus_mode = ttk.Combobox(
+            focus_row,
+            values=["multimidia", "dot", "jogos"],
+            state="readonly",
+            width=18,
+        )
+        self.focus_mode.set(self.config_data["appearance"].get("focus_mode", "multimidia"))
+        self.focus_mode.pack(side="left", padx=16)
+
         self.compact = tk.BooleanVar(value=self.config_data["appearance"].get("compact", False))
         self.startup = tk.BooleanVar(value=self.config_data["appearance"].get("start_with_windows", False))
         self.gaming = tk.BooleanVar(value=self.config_data.get("gaming", {}).get("enabled", True))
@@ -297,6 +309,7 @@ class ConfigApp(tk.Tk):
         data["competitions"] = [x.strip() for x in self.competitions.get().split(",") if x.strip()]
         data["alerts"] = {key: var.get() for key, var in self.alert_vars.items()}
         data["appearance"]["position"] = self.position.get()
+        data["appearance"]["focus_mode"] = self.focus_mode.get()
         data["appearance"]["compact"] = self.compact.get()
         data["appearance"]["start_with_windows"] = self.startup.get()
         data.setdefault("gaming", {})["enabled"] = self.gaming.get()
@@ -325,6 +338,7 @@ class ConfigApp(tk.Tk):
         for key, var in self.alert_vars.items():
             var.set(data["alerts"].get(key, True))
         self.position.set(data["appearance"].get("position", "top-center"))
+        self.focus_mode.set(data["appearance"].get("focus_mode", "multimidia"))
         self.compact.set(data["appearance"].get("compact", False))
         self.startup.set(data["appearance"].get("start_with_windows", False))
         self.gaming.set(data.get("gaming", {}).get("enabled", True))

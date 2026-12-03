@@ -30,3 +30,8 @@ O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em al
 ## Verificação
 
 O fluxo em `.github/workflows/windows.yml` instala as dependências no Windows e executa o smoke test da interface (`--smoke`).
+
+## Notas do Projeto / Roadmap
+
+- **Outras competições**: suporte planejado para expandir os alertas e placares para outras competições e ligas esportivas além das atuais.
+
