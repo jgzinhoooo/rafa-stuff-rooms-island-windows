@@ -128,7 +128,7 @@ Item {
   else musicReturnTimer.stop()
  }
  onOpenChanged: {
-  if (!open) { pregameControls = false; fastReveal = false; musicIntro = false; musicIntroTimer.stop(); musicReturnTimer.stop() }
+  if (!open) { pregameControls = false; fastReveal = false; musicIntro = false; musicIntroTimer.stop(); introMetaShortTimer.stop(); introMetaAnim.stop(); musicReturnTimer.stop() }
   else {
    if (closePhase) interruptClose()
    if (playerView) musicReturnTimer.restart()
@@ -511,9 +511,21 @@ Item {
  property real introCoverOpacity: 1
  property real introTextX: 0
  property real introTextOpacity: 1
+ property real introMetaY: 10
+ property real introMetaOpacity: 0
+ ParallelAnimation {
+  id: introMetaAnim
+  NumberAnimation { target: r; property: "introMetaY"; from: 10; to: 0; duration: 280; easing.type: Easing.OutCubic }
+  NumberAnimation { target: r; property: "introMetaOpacity"; from: 0; to: 1; duration: 260; easing.type: Easing.OutCubic }
+ }
+ Timer {
+  id: introMetaShortTimer
+  interval: 700
+  onTriggered: if (r.musicIntro) introMetaAnim.restart()
+ }
  Timer {
   id: musicIntroTimer
-  interval: 2400
+  interval: introSpotTitle.overflow > 2 ? (650 + Math.max(1000, Math.round(introSpotTitle.overflow * 22)) + 2200) : 3800
   onTriggered: {
    if (r.musicIntro) {
     r.musicIntro = false
@@ -544,6 +556,8 @@ Item {
  function startMusicIntro() {
   if (closePhase) interruptClose()
   dismiss.stop()
+  introMetaShortTimer.stop()
+  introMetaAnim.stop()
   r.musicIntro = true
   r.manualTools = false
   r.fastReveal = true
@@ -552,9 +566,12 @@ Item {
   r.introCoverOpacity = 0
   r.introTextX = 28
   r.introTextOpacity = 0
+  r.introMetaY = 10
+  r.introMetaOpacity = 0
   r.open = true
   musicIntroAnim.restart()
   musicIntroTimer.restart()
+  if (introSpotTitle.overflow <= 2) introMetaShortTimer.restart()
  }
  property real spread: open ? 1 : 0
  property real unfold: open ? 1 : 0
@@ -962,49 +979,52 @@ Item {
       text: r.s.media.title || ""
       SequentialAnimation on scrollX {
        running: r.musicIntro && r.open && introSpotTitle.overflow > 2
-       loops: Animation.Infinite
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: -introSpotTitle.overflow; duration: Math.max(950, Math.round(introSpotTitle.overflow * 20)); easing.type: Easing.InOutSine }
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+       loops: 1
+       PauseAnimation { duration: 650 }
+       NumberAnimation { to: -introSpotTitle.overflow; duration: Math.max(1000, Math.round(introSpotTitle.overflow * 22)); easing.type: Easing.InOutSine }
+       ScriptAction { script: if (r.musicIntro) introMetaAnim.restart() }
       }
       onTextChanged: scrollX = 0
      }
     }
-    Note {
+    ColumnLayout {
      Layout.fillWidth: true
-     horizontalAlignment: Text.AlignHCenter
-     elide: Text.ElideRight
-     color: "#d4d8e4"
-     font.pixelSize: 13
-     text: r.s.media.artist || ""
-    }
-    Item {
-     id: introSpotAlbumWrap
-     visible: !!(r.s.media.album)
-     Layout.fillWidth: true
-     implicitHeight: introSpotAlbum.implicitHeight
-     clip: true
+     spacing: 2
+     opacity: r.introMetaOpacity
+     transform: Translate { y: r.introMetaY }
      Note {
-      id: introSpotAlbum
-      property real scrollX: 0
-      readonly property real overflow: Math.max(0, implicitWidth - introSpotAlbumWrap.width)
-      x: scrollX
-      width: Math.max(introSpotAlbumWrap.width, implicitWidth)
-      horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
-      elide: Text.ElideNone
-      color: "#98a0b5"
-      font.pixelSize: 11
-      text: r.s.media.album || ""
-      SequentialAnimation on scrollX {
-       running: r.musicIntro && r.open && introSpotAlbum.overflow > 2
-       loops: Animation.Infinite
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: -introSpotAlbum.overflow; duration: Math.max(950, Math.round(introSpotAlbum.overflow * 20)); easing.type: Easing.InOutSine }
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
+      Layout.fillWidth: true
+      horizontalAlignment: Text.AlignHCenter
+      elide: Text.ElideRight
+      color: "#d4d8e4"
+      font.pixelSize: 13
+      text: r.s.media.artist || ""
+     }
+     Item {
+      id: introSpotAlbumWrap
+      visible: !!(r.s.media.album)
+      Layout.fillWidth: true
+      implicitHeight: introSpotAlbum.implicitHeight
+      clip: true
+      Note {
+       id: introSpotAlbum
+       property real scrollX: 0
+       readonly property real overflow: Math.max(0, implicitWidth - introSpotAlbumWrap.width)
+       x: scrollX
+       width: Math.max(introSpotAlbumWrap.width, implicitWidth)
+       horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
+       elide: Text.ElideNone
+       color: "#98a0b5"
+       font.pixelSize: 11
+       text: r.s.media.album || ""
+       SequentialAnimation on scrollX {
+        running: r.musicIntro && r.open && r.introMetaOpacity > 0.5 && introSpotAlbum.overflow > 2
+        loops: 1
+        PauseAnimation { duration: 500 }
+        NumberAnimation { to: -introSpotAlbum.overflow; duration: Math.max(900, Math.round(introSpotAlbum.overflow * 20)); easing.type: Easing.InOutSine }
+       }
+       onTextChanged: scrollX = 0
       }
-      onTextChanged: scrollX = 0
      }
     }
    }
