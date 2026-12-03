@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.36
+- Centralizados os textos (`TOCANDO AGORA`, título, artista e álbum) na animação `musicIntroCard`.
+
 ## v1.0.35
 - Animação de música estilo **spotlight de futebol**: ao iniciar ou trocar de faixa, a Island expande (`392 px`) sem os botões de mídia, a capa surge no centro e desliza para a esquerda enquanto título, artista e álbum entram animados pela direita (com rolagem horizontal), depois transiciona suavemente para o player multimídia completo e fecha normalmente.
 
