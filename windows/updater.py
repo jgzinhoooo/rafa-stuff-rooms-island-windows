@@ -225,9 +225,47 @@ def check_available_update(resource_root):
         state = _read_state()
         if not force_update and remote in state.get("failed_versions", []):
             return None
-        return {"version": remote, "url": asset.get("browser_download_url", "")}
+        return {"version": remote, "url": asset.get("browser_download_url", ""), "notes": str(release.get("body", "")).strip()}
     except (OSError, ValueError, TypeError, urllib.error.URLError):
         return None
+
+
+def fetch_release_logs(limit=10):
+    """Fetch recent release changelogs from GitHub, falling back to local CHANGELOG.md."""
+    entries = []
+    try:
+        request = urllib.request.Request(
+            RELEASE_API,
+            headers={"User-Agent": "Island-Updater", "Accept": "application/vnd.github+json"},
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            releases = json.load(response)
+        for release in releases:
+            if release.get("draft") or not release.get("tag_name"):
+                continue
+            tag = str(release.get("tag_name", "")).strip()
+            body = str(release.get("body", "")).strip() or "Sem notas publicadas."
+            date = str(release.get("published_at", ""))[:10]
+            entries.append({"tag": tag, "date": date, "body": body})
+            if len(entries) >= limit:
+                break
+        if entries:
+            return entries
+    except (OSError, ValueError, TypeError, urllib.error.URLError):
+        pass
+
+    import sys
+    for base in (
+        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)),
+        Path(__file__).resolve().parent.parent,
+    ):
+        changelog = base / "CHANGELOG.md"
+        if changelog.is_file():
+            try:
+                return [{"tag": "CHANGELOG.md", "date": "", "body": changelog.read_text(encoding="utf-8")}]
+            except OSError:
+                pass
+    return []
 
 
 def check_for_update(resource_root, install_dir, progress_cb=None):

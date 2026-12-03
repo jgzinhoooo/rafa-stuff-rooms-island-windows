@@ -1,9 +1,11 @@
 import sys
+import threading
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from config import get_installed_version, is_startup_enabled, load_config, save_config, set_startup_enabled
+from updater import fetch_release_logs
 
 POPULAR_TEAMS = [
     "Flamengo", "Palmeiras", "Corinthians", "São Paulo", "Santos", "Grêmio",
@@ -128,6 +130,19 @@ class ConfigApp(tk.Tk):
             pady=9,
             cursor="hand2",
         ).pack(side="right", padx=10)
+        tk.Button(
+            buttons,
+            text="Logs de atualização",
+            command=self._open_logs_window,
+            bg="#20242e",
+            fg="#8ff0bb",
+            activebackground="#2d3342",
+            relief="flat",
+            font=("Segoe UI", 10),
+            padx=14,
+            pady=9,
+            cursor="hand2",
+        ).pack(side="right")
 
         # Scrollable content area
         container = tk.Frame(self, bg="#11131a")
@@ -347,6 +362,81 @@ class ConfigApp(tk.Tk):
         self.status_label.config(text="✓ Padrões restaurados!")
         self.after(3000, lambda: self.status_label.config(text=""))
 
+    def _open_logs_window(self, close_parent=False):
+        win = tk.Toplevel(self)
+        win.title(f"Island — Logs de atualização (v{get_installed_version()})")
+        if close_parent:
+            win.protocol("WM_DELETE_WINDOW", self.destroy)
+        win.geometry("620x520")
+        win.minsize(480, 380)
+        win.configure(bg="#11131a")
+
+        header = tk.Frame(win, bg="#11131a")
+        header.pack(fill="x", padx=22, pady=(18, 8))
+        tk.Label(
+            header,
+            text="Logs de atualização",
+            fg="#8ff0bb",
+            bg="#11131a",
+            font=("Segoe UI", 18, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            header,
+            text=f"Instalada: v{get_installed_version()}",
+            fg="#9da4b3",
+            bg="#11131a",
+            font=("Segoe UI", 10),
+        ).pack(side="right", pady=4)
+
+        frame = tk.Frame(win, bg="#11131a")
+        frame.pack(fill="both", expand=True, padx=22, pady=(4, 18))
+        text_box = tk.Text(
+            frame,
+            bg="#171b24",
+            fg="#e9edf2",
+            relief="flat",
+            wrap="word",
+            font=("Segoe UI", 10),
+            padx=14,
+            pady=12,
+        )
+        scroll = ttk.Scrollbar(frame, orient="vertical", command=text_box.yview)
+        text_box.configure(yscrollcommand=scroll.set)
+        text_box.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+
+        text_box.tag_configure("tag", foreground="#8ff0bb", font=("Segoe UI", 12, "bold"))
+        text_box.tag_configure("date", foreground="#8e96a8", font=("Segoe UI", 9))
+        text_box.tag_configure("body", foreground="#dde2ec", font=("Segoe UI", 10))
+        text_box.insert("end", "Carregando notas das versões...\n", "date")
+        text_box.config(state="disabled")
+
+        def load_logs():
+            entries = fetch_release_logs(limit=12)
+
+            def render():
+                if not win.winfo_exists():
+                    return
+                text_box.config(state="normal")
+                text_box.delete("1.0", "end")
+                if not entries:
+                    text_box.insert("end", "Nenhuma nota de atualização disponível no momento.\n", "date")
+                else:
+                    for item in entries:
+                        text_box.insert("end", f"{item['tag']}", "tag")
+                        if item.get("date"):
+                            text_box.insert("end", f"  ({item['date']})", "date")
+                        text_box.insert("end", "\n" + item.get("body", "") + "\n\n", "body")
+                text_box.config(state="disabled")
+
+            win.after(0, render)
+
+        threading.Thread(target=load_logs, daemon=True).start()
+
 
 if __name__ == "__main__":
-    ConfigApp().mainloop()
+    app = ConfigApp()
+    if "--logs" in sys.argv:
+        app.withdraw()
+        app._open_logs_window(close_parent=True)
+    app.mainloop()

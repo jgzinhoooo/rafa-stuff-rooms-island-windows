@@ -68,6 +68,11 @@ class Bridge(QObject):
                 subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe"))])
             else:
                 subprocess.Popen([sys.executable, str(HERE / "config_app.py")])
+        elif command == "logs":
+            if getattr(sys, "frozen", False):
+                subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe")), "--logs"])
+            else:
+                subprocess.Popen([sys.executable, str(HERE / "config_app.py"), "--logs"])
         elif command == "apply_update":
             if self.on_apply_update:
                 self.on_apply_update()
@@ -405,6 +410,7 @@ def main():
     ver_action.setEnabled(False)
     menu.addSeparator()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
+    menu.addAction("Logs de atualização", lambda: bridge.act("logs", ""))
 
     startup_action = menu.addAction("Iniciar com o Windows")
     startup_action.setCheckable(True)

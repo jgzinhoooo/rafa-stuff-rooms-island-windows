@@ -1,0 +1,54 @@
+# Changelog — Rafa Stuff Rooms Island (Windows)
+
+## v1.0.27
+- Adicionado visualizador de **Logs de atualização** (notas de cada versão direto do GitHub e `CHANGELOG.md`) no **Island Config** e no menu da bandeja (`--logs`).
+
+## v1.0.26
+- Adicionada **Preferência de exibição** (`multimidia`, `dot`, `jogos`) no **Island Config** com atualização ao vivo.
+- Adicionadas notas de roadmap no `README.md` para futuras competições esportivas.
+
+## v1.0.25
+- Texto do mini player de música centralizado quando cabe na pílula e rolagem marquee (pausa 2s + desliza para a esquerda) quando é muito grande.
+
+## v1.0.24
+- Melhoria na nitidez de imagens (`mipmap`, `smooth`, `sourceSize` ampliado e ícones 128×128).
+- Adicionada fonte **Plus Jakarta Sans** em toda a interface.
+
+## v1.0.23
+- Mini player de música alternando a cada 10s entre nome da música e artista com animação vertical.
+
+## v1.0.22
+- Correção da leitura de FPS em jogos DXGI Flip-Model (como Roblox) exibindo a taxa do monitor (`Hz`) em vez de `1 FPS` falso.
+
+## v1.0.21
+- Animação suave de slide vertical + fade na troca entre `RAM` e `FPS` no Modo Gaming.
+
+## v1.0.20
+- Adicionado **Modo Gaming** automático para jogos conhecidos (Roblox, Minecraft, Valorant, CS2, GTA V, FiveM, Fortnite, LoL, etc.) com CPU, GPU e alternância RAM/FPS a cada 1s.
+
+## v1.0.19
+- Correção de UTF-8 BOM no comando `devtools-island` e sincronização do menu da bandeja em `aboutToShow`.
+
+## v1.0.18
+- Correção na comparação de versão para nunca oferecer a própria versão instalada como atualização.
+
+## v1.0.17
+- Validação `--smoke` 100% silenciosa durante atualizações e comando `devtools-island` no CMD/PowerShell.
+
+## v1.0.16
+- Trava de instância única (`Local\RafaStuffRoomsIslandMutex`) e `tray.hide()` ao sair.
+
+## v1.0.15
+- Build `--onedir` para `Island.exe` e `Island Config.exe`, eliminando erros de `python311.dll` no `Temp\_MEI`.
+
+## v1.0.14
+- Filtro de dispositivos Bluetooth realmente conectados (`DEVPKEY_Device_IsConnected`).
+
+## v1.0.13
+- Bateria de dispositivos Bluetooth em carrossel animado e retorno automático do modo música após 5s.
+
+## v1.0.12
+- Aviso de atualização sob clique (**Atualizar**) sem fechar a Island automaticamente, e seletor de 36 times populares no **Island Config**.
+
+## v1.0.0 – v1.0.11
+- Porte exclusivo para Windows 10/11, correção de ícones SVG/64px, capa de álbum via Windows Media Session, barrinha interativa de progresso, ícone próprio, inicialização com o Windows, exibição da versão instalada e sistema de atualização com validação SHA-256 + rollback automático.
