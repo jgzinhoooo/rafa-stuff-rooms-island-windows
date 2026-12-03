@@ -1,6 +1,7 @@
 import QtQuick
 import QtCore as Core
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.kirigami as K
 import "Scores.js" as Scores
@@ -688,6 +689,38 @@ Item {
   }
  }
  component Note: Text{color:"#e9eaf0";font.pixelSize:13;elide:Text.ElideRight;textFormat:Text.PlainText}
+ component RoundedArt: Item {
+  id: artBox
+  property string source: ""
+  property real radius: 10
+  property size sourceSize: Qt.size(168, 168)
+  Image {
+   id: rawArt
+   anchors.fill: parent
+   source: artBox.source
+   sourceSize: artBox.sourceSize
+   fillMode: Image.PreserveAspectCrop
+   smooth: true
+   mipmap: true
+   visible: false
+  }
+  Rectangle {
+   id: artMask
+   anchors.fill: parent
+   radius: artBox.radius
+   color: "white"
+   visible: false
+   layer.enabled: true
+  }
+  MultiEffect {
+   anchors.fill: parent
+   source: rawArt
+   maskEnabled: true
+   maskSource: artMask
+   maskThresholdMin: 0.5
+   maskSpreadAtMin: 1.0
+  }
+ }
  component Transport: Button {
   id:t
   required property string symbol
@@ -787,7 +820,7 @@ Item {
    visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
-   Image {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;source:r.s.media.art||"";sourceSize:Qt.size(96,96);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
+   RoundedArt {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;radius:6;source:r.s.media.art||"";sourceSize:Qt.size(96,96)}
    RowLayout {
     visible:!r.privacyOnly&&!!r.match&&!r.notice;Layout.fillWidth:true;spacing:5
     Image {Layout.preferredWidth:18;Layout.preferredHeight:18;source:r.match?.home.logo||"";sourceSize:Qt.size(72,72);fillMode:Image.PreserveAspectFit;smooth:true;mipmap:true}
@@ -883,17 +916,15 @@ Item {
    width: parent.width - 28
    height: 104
    visible: r.musicIntro && !r.ringing && !r.stormMessage && !r.updatingActive && r.unfold > 0.3
-   Image {
+   RoundedArt {
     id: introArt
     x: r.introCoverX
     anchors.verticalCenter: parent.verticalCenter
     width: 82
     height: 82
+    radius: 14
     source: r.s.media.art || ""
     sourceSize: Qt.size(246, 246)
-    fillMode: Image.PreserveAspectCrop
-    smooth: true
-    mipmap: true
     scale: r.introCoverScale
     opacity: r.introCoverOpacity
    }
@@ -940,32 +971,13 @@ Item {
       onTextChanged: scrollX = 0
      }
     }
-    Item {
-     id: introSpotArtistWrap
+    Note {
      Layout.fillWidth: true
-     implicitHeight: introSpotArtist.implicitHeight
-     clip: true
-     Note {
-      id: introSpotArtist
-      property real scrollX: 0
-      readonly property real overflow: Math.max(0, implicitWidth - introSpotArtistWrap.width)
-      x: scrollX
-      width: Math.max(introSpotArtistWrap.width, implicitWidth)
-      horizontalAlignment: overflow > 2 ? Text.AlignLeft : Text.AlignHCenter
-      elide: Text.ElideNone
-      color: "#d4d8e4"
-      font.pixelSize: 13
-      text: r.s.media.artist || ""
-      SequentialAnimation on scrollX {
-       running: r.musicIntro && r.open && introSpotArtist.overflow > 2
-       loops: Animation.Infinite
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: -introSpotArtist.overflow; duration: Math.max(950, Math.round(introSpotArtist.overflow * 20)); easing.type: Easing.InOutSine }
-       PauseAnimation { duration: 700 }
-       NumberAnimation { to: 0; duration: 350; easing.type: Easing.OutCubic }
-      }
-      onTextChanged: scrollX = 0
-     }
+     horizontalAlignment: Text.AlignHCenter
+     elide: Text.ElideRight
+     color: "#d4d8e4"
+     font.pixelSize: 13
+     text: r.s.media.artist || ""
     }
     Item {
      id: introSpotAlbumWrap
@@ -1202,7 +1214,7 @@ Item {
    RowLayout{
     visible:r.playerView
     spacing:12
-    Image{visible:!!source;Layout.preferredWidth:58;Layout.preferredHeight:58;source:r.s.media.art||"";sourceSize:Qt.size(174,174);fillMode:Image.PreserveAspectCrop;smooth:true;mipmap:true}
+    RoundedArt{visible:!!source;Layout.preferredWidth:58;Layout.preferredHeight:58;radius:10;source:r.s.media.art||"";sourceSize:Qt.size(174,174)}
     ColumnLayout{
      Layout.fillWidth:true
      spacing:2

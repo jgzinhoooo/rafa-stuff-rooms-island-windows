@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.37 (patch 2)
+- Removida a rolagem do nome do artista/autor na animação `musicIntroCard` (agora fica fixo centralizado).
+- Capas dos álbuns agora possuem cantos arredondados (`RoundedArt` com `MultiEffect`) na pílula, na animação de entrada e no player expandido.
+
 ## v1.0.36
 - Centralizados os textos (`TOCANDO AGORA`, título, artista e álbum) na animação `musicIntroCard`.
 
