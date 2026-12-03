@@ -62,9 +62,38 @@ Item {
  Timer{id:gamingPreviewEnd;interval:10000;onTriggered:r.gamingPreview=false}
  property bool miniShowArtist:false
  property real miniMediaY:0
+ property real miniMediaX:0
  property real miniMediaOpacity:1
  readonly property bool miniMediaActive: !r.privacyOnly && !r.match && !r.notice && r.media && !!r.s.media.title && !!r.s.media.artist && !r.fadingText
- Timer{id:miniMediaTimer;interval:10000;repeat:true;running:!r.open && r.miniMediaActive && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice);onTriggered:miniMediaSwapAnim.restart()}
+ readonly property bool miniTextRunning: !r.open && r.miniMediaActive && !(r.gamingActive && !r.privacyOnly && !r.match && !r.notice)
+ readonly property bool miniNeedsScroll: miniMediaActive && miniSummaryNote.implicitWidth > miniTextBox.width + 2
+ Timer{id:miniMediaTimer;interval:10000;repeat:true;running:r.miniTextRunning && !r.miniNeedsScroll;onTriggered:miniMediaSwapAnim.restart()}
+ SequentialAnimation {
+  id: miniScrollAnim
+  running: r.miniTextRunning && r.miniNeedsScroll
+  loops: 1
+  PauseAnimation { duration: 2000 }
+  NumberAnimation {
+   target: r
+   property: "miniMediaX"
+   from: 0
+   to: -Math.max(1, miniSummaryNote.implicitWidth + 8)
+   duration: Math.max(1800, Math.round(miniSummaryNote.implicitWidth * 22))
+   easing.type: Easing.Linear
+  }
+  ScriptAction {
+   script: {
+    r.miniShowArtist = !r.miniShowArtist
+    r.miniMediaX = 0
+    r.miniMediaY = -10
+    r.miniMediaOpacity = 0
+   }
+  }
+  ParallelAnimation {
+   NumberAnimation { target: r; property: "miniMediaY"; to: 0; duration: 220; easing.type: Easing.OutCubic }
+   NumberAnimation { target: r; property: "miniMediaOpacity"; to: 1; duration: 220; easing.type: Easing.OutCubic }
+  }
+ }
  SequentialAnimation {
   id: miniMediaSwapAnim
   ParallelAnimation {
@@ -74,6 +103,7 @@ Item {
   ScriptAction {
    script: {
     r.miniShowArtist = !r.miniShowArtist
+    r.miniMediaX = 0
     r.miniMediaY = -12
    }
   }
@@ -587,7 +617,7 @@ Item {
    if(r.ready&&v.phones!==r.s.phones)r.toast(v.phones?"Fone conectado · "+v.phones:"Fone desconectado")
    if(r.ready&&v.mute!==r.s.mute)r.toast(v.mute?"Som silenciado":"Som ativado")
    if(v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title))r.manualTools=false
-   if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaY=0;r.miniMediaOpacity=1}
+   if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
    if (!r.spotlight && ((v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)) || (v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
@@ -706,6 +736,7 @@ Item {
     Note {font.pixelSize:11;color:"#bfc6ce";text:r.matchClock}
    }
    Item {
+    id: miniTextBox
     visible: r.privacyOnly || !r.match || !!r.notice
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -713,7 +744,10 @@ Item {
     clip: true
     Note {
      id: miniSummaryNote
-     width: parent.width
+     width: r.miniMediaActive ? Math.max(parent.width, implicitWidth) : parent.width
+     elide: r.miniMediaActive ? Text.ElideNone : Text.ElideRight
+     horizontalAlignment: (r.miniMediaActive && !r.miniNeedsScroll) ? Text.AlignHCenter : Text.AlignLeft
+     x: r.miniMediaActive ? (r.miniNeedsScroll ? r.miniMediaX : 0) : 0
      y: r.miniMediaActive ? r.miniMediaY : 0
      opacity: r.miniMediaActive ? r.miniMediaOpacity : 1
      color: r.miniMediaActive && r.miniShowArtist ? "#c8cedb" : "#e9eaf0"
