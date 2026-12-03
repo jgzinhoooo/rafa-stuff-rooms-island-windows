@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.31
+- Reforçada a prioridade de sobreposição no Windows (`HWND_TOPMOST` + `WS_EX_NOACTIVATE` via `SetWindowPos`) para manter a Island sempre na frente dos aplicativos e jogos em tela cheia sem roubar foco.
+
 ## v1.0.30
 - Modo **`jogos`** agora também exibe o placar de futebol ao vivo na pílula quando nenhum jogo de PC está aberto (e alterna para CPU/GPU/RAM/FPS quando um jogo abre).
 - Opção **`futebol`** destacada antes de **`jogos`** em **Preferência de exibição** no **Island Config**.

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import ctypes
 import hashlib
 import json
 import os
@@ -380,9 +381,28 @@ def main():
     # QQuickView não fica visível automaticamente no porte Windows.
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
+    def ensure_topmost():
+        if os.name != "nt" or "--smoke" in sys.argv:
+            return
+        try:
+            hwnd = int(view.winId())
+            if not hwnd:
+                return
+            user32 = ctypes.windll.user32
+            ex_style = user32.GetWindowLongW(hwnd, -20)
+            if (ex_style & 0x08000008) != 0x08000008:
+                user32.SetWindowLongW(hwnd, -20, ex_style | 0x08000008)
+            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+        except Exception:
+            pass
+
     if "--smoke" not in sys.argv:
         install_devtools_cmd()
         view.show()
+        ensure_topmost()
+        topmost_timer = QTimer()
+        topmost_timer.timeout.connect(ensure_topmost)
+        topmost_timer.start(1500)
     QTimer.singleShot(0, bridge.refresh_apps)
 
     def place(*args):
@@ -398,6 +418,7 @@ def main():
             x = rect.right() - view.width() - 24
         if view.x() != x or view.y() != rect.y():
             view.setPosition(x, rect.y())
+        ensure_topmost()
 
     view.widthChanged.connect(place)
     app.primaryScreenChanged.connect(place)
