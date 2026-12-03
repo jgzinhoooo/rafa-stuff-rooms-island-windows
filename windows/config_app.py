@@ -274,7 +274,7 @@ class ConfigApp(tk.Tk):
         self._label(focus_row, "Preferência de exibição").pack(side="left")
         self.focus_mode = ttk.Combobox(
             focus_row,
-            values=["multimidia", "dot", "jogos", "futebol"],
+            values=["multimidia", "dot", "futebol", "jogos"],
             state="readonly",
             width=18,
         )

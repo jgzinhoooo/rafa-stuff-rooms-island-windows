@@ -228,7 +228,7 @@ Item {
  readonly property bool celebrating: !!spotlight?.final && (!!spotlight.qualified || (!!spotlight.table && Number(spotlight.home.goals)!==Number(spotlight.away.goals)))
  readonly property bool drawn: !!spotlight?.final && !!spotlight.table && !celebrating && spotlight.home.pen == null && spotlight.away.pen == null
  property bool tableStage:false
- readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && (open || focusMode === "futebol") ? matches[matchIndex % matches.length] : null)
+ readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && (open || focusMode === "futebol" || (focusMode === "jogos" && !r.gamingActive)) ? matches[matchIndex % matches.length] : null)
  property bool betweenCards:false
  Timer { id:handoff; interval:200; onTriggered:r.betweenCards=false }
  function nextMoment(){
@@ -386,7 +386,7 @@ Item {
                 const last=previous[m.id]?.summaryAt || timestamp
                 const due=timestamp-last>=30*60*1000
                 active[m.id]={home:{goals:m.home.goals},away:{goals:m.away.goals},summaryAt:due?timestamp:last}
-                if(due && r.focusMode !== "futebol" && !goals.concat(cards).some(event=>event.id===m.id))summaries.push(m)
+                if(due && r.focusMode !== "futebol" && r.focusMode !== "jogos" && !goals.concat(cards).some(event=>event.id===m.id))summaries.push(m)
             }
             for(const g of goals)g.alertKey=g.id+"/"+g.goal.club+"/"+g.goal.minute+"/"+g.goal.seconds+"/"+timestamp+"/"+goals.indexOf(g)
             const subHistory={}

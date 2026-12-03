@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.30
+- Modo **`jogos`** agora também exibe o placar de futebol ao vivo na pílula quando nenhum jogo de PC está aberto (e alterna para CPU/GPU/RAM/FPS quando um jogo abre).
+- Opção **`futebol`** destacada antes de **`jogos`** em **Preferência de exibição** no **Island Config**.
+
 ## v1.0.29
 - Nos modos **`jogos`** e **`futebol`**, o placar/stats permanecem visíveis continuamente e a multimídia aparece apenas por alguns segundos quando a música muda.
 - Removido o aviso repetitivo de 30 minutos no modo **`futebol`**, já que o placar fica visível o tempo todo na pílula.
