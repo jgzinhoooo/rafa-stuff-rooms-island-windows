@@ -44,7 +44,7 @@ Item {
  readonly property bool dotOnly: focusMode === "dot"
  readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
- readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.match && !r.notice && (r.focusMode === "jogos" || !r.media || !r.s.media.playing || r.gamingPreview)
+ readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.notice && (r.focusMode === "jogos" || (!r.match && (!r.media || !r.s.media.playing)) || r.gamingPreview)
  Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:gamingFlipAnim.restart()}
  SequentialAnimation {
   id: gamingFlipAnim
@@ -228,7 +228,7 @@ Item {
  readonly property bool celebrating: !!spotlight?.final && (!!spotlight.qualified || (!!spotlight.table && Number(spotlight.home.goals)!==Number(spotlight.away.goals)))
  readonly property bool drawn: !!spotlight?.final && !!spotlight.table && !celebrating && spotlight.home.pen == null && spotlight.away.pen == null
  property bool tableStage:false
- readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && open ? matches[matchIndex % matches.length] : null)
+ readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && (open || focusMode === "futebol") ? matches[matchIndex % matches.length] : null)
  property bool betweenCards:false
  Timer { id:handoff; interval:200; onTriggered:r.betweenCards=false }
  function nextMoment(){

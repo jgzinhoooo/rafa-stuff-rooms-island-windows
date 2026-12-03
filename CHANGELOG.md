@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.28
+- Adicionada opção **`futebol`** na **Preferência de exibição** (`multimidia`, `dot`, `jogos`, `futebol`).
+- Corrigida a prioridade dos modos **`jogos`** e **`futebol`** para aparecerem na pílula mesmo quando há música tocando.
+
 ## v1.0.27
 - Adicionado visualizador de **Logs de atualização** (notas de cada versão direto do GitHub e `CHANGELOG.md`) no **Island Config** e no menu da bandeja (`--logs`).
 
