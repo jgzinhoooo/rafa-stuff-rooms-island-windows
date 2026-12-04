@@ -7,6 +7,7 @@ APP_DIR = Path(os.environ.get("APPDATA", Path.home())) / "Rafa Stuff Rooms" / "I
 INSTALL_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Rafa Stuff Rooms" / "Island"
 CONFIG_PATH = APP_DIR / "config.json"
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN_APPROVED_PATH = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 RUN_VALUE_NAME = "RafaStuffRoomsIsland"
 
 DEFAULT_CONFIG = {
@@ -81,9 +82,18 @@ def is_startup_enabled():
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ) as key:
             value, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
-            return bool(str(value).strip())
+            if not str(value).strip():
+                return False
     except OSError:
         return False
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_APPROVED_PATH, 0, winreg.KEY_READ) as key:
+            raw, _ = winreg.QueryValueEx(key, RUN_VALUE_NAME)
+            if isinstance(raw, (bytes, bytearray)) and len(raw) > 0 and raw[0] == 3:
+                return False
+    except OSError:
+        pass
+    return True
 
 
 def set_startup_enabled(enabled):
@@ -99,6 +109,17 @@ def set_startup_enabled(enabled):
                     winreg.DeleteValue(key, RUN_VALUE_NAME)
                 except FileNotFoundError:
                     pass
+        try:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_APPROVED_PATH) as akey:
+                if enabled:
+                    winreg.SetValueEx(akey, RUN_VALUE_NAME, 0, winreg.REG_BINARY, b"\x02" + b"\x00" * 11)
+                else:
+                    try:
+                        winreg.DeleteValue(akey, RUN_VALUE_NAME)
+                    except FileNotFoundError:
+                        pass
+        except OSError:
+            pass
         return True
     except OSError:
         return False

@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.2
+- **Reabertura e recuperação automática ao abrir o app**: clicar em `Island` / `Island.exe` com uma instância já aberta agora acorda e revela a ilha na tela imediatamente (ou reinicia o processo se ele tiver travado).
+- **Proteção contra fechamento acidental (`Alt+F4`)**: `QQuickView` não desaparece mais mantendo o processo preso em segundo plano.
+- **Inicialização com o Windows corrigida**: define `StartupApproved\Run` como habilitado em `config.py`, corrige diretório de trabalho na inicialização do Windows, ajusta `Iniciar-Windows.cmd` para abrir `Island.exe` direto, remove `.cmd` legado do Menu Iniciar e faz o `Island Installer` fechar processos em segundo plano antes de atualizar.
+
 ## v2.0.1
 - **Inteligência semântica e tolerância a erros (`LauncherIntel.js`)**: o lançador agora entende perguntas naturais, localização e erros de digitação (ex.: `hortifruti mais perto`, `ortfruti pertu`, `chorme`, `famarci perto`).
 - **Recomendações inteligentes**: pesquisas de locais recomendam **Google Maps** e **Waze** no topo com correção automática (`"Entendido: ..."`), além de **Calculadora instantânea** (com cópia via `Enter`), **Clima**, **Google Shopping / Mercado Livre**, **YouTube** e **ChatGPT**.

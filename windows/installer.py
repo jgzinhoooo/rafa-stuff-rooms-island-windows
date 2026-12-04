@@ -68,6 +68,15 @@ def download_package():
 
         if backup_dir.exists():
             shutil.rmtree(backup_dir, ignore_errors=True)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        for proc_name in ("Island.exe", "Island Config.exe"):
+            subprocess.run(
+                ["taskkill", "/IM", proc_name, "/F"],
+                creationflags=flags,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
         if INSTALL_DIR.exists():
             shutil.move(str(INSTALL_DIR), str(backup_dir))
 
@@ -120,8 +129,10 @@ def create_shortcuts():
     config_exe = INSTALL_DIR / "Island Config.exe"
     if island_exe.exists():
         _create_lnk(start_menu / "Island.lnk", island_exe, INSTALL_DIR)
+        (start_menu / "Island.cmd").unlink(missing_ok=True)
     if config_exe.exists():
         _create_lnk(start_menu / "Island Config.lnk", config_exe, INSTALL_DIR)
+        (start_menu / "Island Config.cmd").unlink(missing_ok=True)
 
     config_cmd = INSTALL_DIR / "Island-Config.cmd"
     island_cmd = INSTALL_DIR / "Iniciar-Windows.cmd"

@@ -14,7 +14,7 @@ import sys
 import tempfile
 import threading
 
-from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QSurfaceFormat
 from PySide6.QtQuick import QQuickView
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -422,25 +422,81 @@ async def monitor(bridge, stopping):
 
 
 _SINGLETON_MUTEX = None
+_WAKE_EVENT = None
+_ACK_EVENT = None
 
 
 def _acquire_single_instance():
-    global _SINGLETON_MUTEX
+    global _SINGLETON_MUTEX, _WAKE_EVENT, _ACK_EVENT
     if os.name != "nt":
         return True
     import ctypes
+    import time
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    handle = kernel32.CreateMutexW(None, False, "Local\\RafaStuffRoomsIslandMutex")
-    if not handle:
-        return True
-    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+    wake_name = "Local\\RafaStuffRoomsIslandWake"
+    ack_name = "Local\\RafaStuffRoomsIslandAck"
+    for attempt in range(2):
+        handle = kernel32.CreateMutexW(None, False, "Local\\RafaStuffRoomsIslandMutex")
+        if not handle:
+            return True
+        if ctypes.get_last_error() != 183:  # Not ERROR_ALREADY_EXISTS
+            _SINGLETON_MUTEX = handle
+            _WAKE_EVENT = kernel32.CreateEventW(None, False, False, wake_name)
+            _ACK_EVENT = kernel32.CreateEventW(None, False, False, ack_name)
+            return True
         kernel32.CloseHandle(handle)
-        return False
-    _SINGLETON_MUTEX = handle
-    return True
+        if attempt == 0:
+            wake = kernel32.CreateEventW(None, False, False, wake_name)
+            ack = kernel32.CreateEventW(None, False, False, ack_name)
+            if wake and ack:
+                kernel32.ResetEvent(ack)
+                kernel32.SetEvent(wake)
+                rc = kernel32.WaitForSingleObject(ack, 900)
+                kernel32.CloseHandle(wake)
+                kernel32.CloseHandle(ack)
+                if rc == 0:  # WAIT_OBJECT_0: existing healthy instance woke up
+                    return False
+            # Existing instance did not respond; clean up hung Island.exe and restart
+            try:
+                import psutil
+                my_pid = os.getpid()
+                for proc in psutil.process_iter(["pid", "name"]):
+                    try:
+                        if proc.info["pid"] != my_pid and (proc.info.get("name") or "").lower() == "island.exe":
+                            proc.kill()
+                    except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
+                        pass
+                time.sleep(0.3)
+            except Exception:
+                return False
+    return False
+
+
+class _ViewGuard(QObject):
+    def __init__(self, view, on_keep_alive):
+        super().__init__(view)
+        self._view = view
+        self._on_keep_alive = on_keep_alive
+        self.quitting = False
+
+    def eventFilter(self, obj, event):
+        if obj is self._view and event.type() == QEvent.Close and not self.quitting:
+            event.ignore()
+            root = self._view.rootObject()
+            if root:
+                root.setProperty("open", False)
+            self._view.show()
+            self._on_keep_alive()
+            return True
+        return super().eventFilter(obj, event)
 
 
 def main():
+    if getattr(sys, "frozen", False):
+        try:
+            os.chdir(str(Path(sys.executable).resolve().parent))
+        except OSError:
+            pass
     if "--smoke" not in sys.argv and not _acquire_single_instance():
         return 0
     QQuickStyle.setStyle("Basic")
@@ -499,10 +555,27 @@ def main():
     # mas a Island não aparece na tela.
     launcher_focus_active = False
 
+    def _reposition():
+        screen = app.primaryScreen()
+        if not screen:
+            return
+        rect = screen.geometry()
+        position = settings.get("appearance", {}).get("position", "top-center")
+        x = rect.x() + (rect.width() - view.width()) // 2
+        if position == "top-left":
+            x = rect.x() + 24
+        elif position == "top-right":
+            x = rect.right() - view.width() - 24
+        if view.x() != x or view.y() != rect.y():
+            view.setPosition(x, rect.y())
+
     def ensure_topmost():
         if os.name != "nt" or "--smoke" in sys.argv:
             return
         try:
+            if not view.isVisible():
+                view.show()
+            _reposition()
             hwnd = int(view.winId())
             if not hwnd:
                 return
@@ -518,6 +591,10 @@ def main():
             user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)
         except Exception:
             pass
+
+    view_guard = _ViewGuard(view, ensure_topmost)
+    view.installEventFilter(view_guard)
+    app.aboutToQuit.connect(lambda: setattr(view_guard, "quitting", True))
 
     def set_launcher_focus(enabled):
         nonlocal launcher_focus_active
@@ -594,23 +671,30 @@ def main():
     QTimer.singleShot(0, bridge.refresh_apps)
 
     def place(*args):
-        screen = app.primaryScreen()
-        if not screen:
-            return
-        rect = screen.geometry()
-        position = settings.get("appearance", {}).get("position", "top-center")
-        x = rect.x() + (rect.width() - view.width()) // 2
-        if position == "top-left":
-            x = rect.x() + 24
-        elif position == "top-right":
-            x = rect.right() - view.width() - 24
-        if view.x() != x or view.y() != rect.y():
-            view.setPosition(x, rect.y())
+        _reposition()
         ensure_topmost()
 
     view.widthChanged.connect(place)
     app.primaryScreenChanged.connect(place)
+    app.screenAdded.connect(place)
     place()
+
+    if "--smoke" not in sys.argv and os.name == "nt" and _WAKE_EVENT:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+        def poll_wake_event():
+            if kernel32.WaitForSingleObject(_WAKE_EVENT, 0) == 0:
+                if _ACK_EVENT:
+                    kernel32.SetEvent(_ACK_EVENT)
+                view.show()
+                place()
+                root = view.rootObject()
+                if root:
+                    root.reveal()
+
+        wake_timer = QTimer()
+        wake_timer.timeout.connect(poll_wake_event)
+        wake_timer.start(150)
     app_icon = QIcon(str(ui / "island-icon.svg"))
     app.setWindowIcon(app_icon)
     tray = QSystemTrayIcon(app_icon)

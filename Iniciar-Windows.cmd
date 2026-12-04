@@ -1,5 +1,9 @@
 @echo off
 cd /d "%~dp0"
+if exist "Island.exe" (
+    start "" "%~dp0Island.exe"
+    exit /b 0
+)
 if not exist ".venv\Scripts\python.exe" (
     py -3.11 -m venv .venv || goto :erro
 )
