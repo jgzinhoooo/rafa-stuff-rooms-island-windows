@@ -53,7 +53,7 @@ Item {
  property var cfg: (typeof islandConfig==="object" && islandConfig) ? islandConfig : ({})
  readonly property string focusMode: (cfg?.appearance?.focus_mode) ? String(cfg.appearance.focus_mode) : "multimidia"
  readonly property bool dotOnly: focusMode === "dot"
- readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144}) : (r.s.gaming || ({active:false}))
+ readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144, hz:144, ram_used:9.1, ram_total:16, cpu_ghz:4.2, session_sec:1485}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
  readonly property bool showGamingPill: r.gamingActive && !r.dotOnly && !r.privacyOnly && !r.notice && !r.musicIntro && (r.focusMode === "jogos" || (!r.match && (!r.media || !r.s.media.playing)) || r.gamingPreview)
  Timer{id:gamingFlipTimer;interval:2500;repeat:true;running:r.gamingActive&&!r.open;onTriggered:gamingFlipAnim.restart()}
@@ -74,7 +74,7 @@ Item {
    NumberAnimation { target: r; property: "gamingMetricOpacity"; to: 1; duration: 220; easing.type: Easing.OutCubic }
   }
  }
- Timer{id:gamingPreviewEnd;interval:10000;onTriggered:r.gamingPreview=false}
+ Timer{id:gamingPreviewEnd;interval:15000;onTriggered:r.gamingPreview=false}
  property bool miniShowArtist:false
  property real miniMediaY:0
  property real miniMediaX:0
@@ -469,7 +469,7 @@ Item {
  readonly property color albumAccent: albumColors.ready ? Qt.hsla(albumColors.highlight.hslHue < 0 ? 0 : albumColors.highlight.hslHue, albumColors.highlight.hslSaturation, Math.max(.68,Math.min(.83,albumColors.highlight.hslLightness)),1) : "#c1a0ff"
  readonly property color victoryGold: "#f3c56d"
  readonly property real scoreReveal: Math.max(0,Math.min(1,(width/392-0.70)/0.23))
- property color accent: stormMessage ? "#ff716c" : drawn ? "#64748b" : celebrating ? victoryGold : s.low ? "#ffad60" : s.call ? "#78ecc5" : s.screen || s.audio ? "#ff8e9c" : media ? albumAccent : "#8cb7ff"
+ property color accent: stormMessage ? "#ff716c" : drawn ? "#64748b" : celebrating ? victoryGold : s.low ? "#ffad60" : s.call ? "#78ecc5" : s.screen || s.audio ? "#ff8e9c" : (gamingActive && !playerView) ? "#8ff0bb" : media ? albumAccent : "#8cb7ff"
  Behavior on accent { ColorAnimation {duration:420} }
  property int closePhase:0
  property real contentAlpha:1
@@ -746,7 +746,7 @@ Item {
       r.queue=clips.concat(r.queue);if(!r.spotlight)r.nextMoment();return
     }
     if(message==="preview:gaming"){
-      r.gamingPreview=true;r.open=false;gamingPreviewEnd.restart();return
+      r.gamingPreview=true;r.manualTools=true;r.open=true;dismiss.restart();gamingPreviewEnd.restart();return
     }
     if(message==="preview:updating"){
       r.updatingActive=true;r.updateRatio=0;r.updateVersion="1.0.9";r.updateStage="download"
@@ -850,6 +850,37 @@ Item {
    maskSpreadAtMin: 1.0
   }
  }
+ component IslandTip: ToolTip {
+  id: tipRoot
+  delay: 260
+  timeout: 3500
+  topPadding: 5
+  bottomPadding: 5
+  leftPadding: 10
+  rightPadding: 10
+  enter: Transition {
+   ParallelAnimation {
+    NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 140; easing.type: Easing.OutCubic }
+    NumberAnimation { property: "scale"; from: 0.92; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
+   }
+  }
+  exit: Transition {
+   NumberAnimation { property: "opacity"; to: 0; duration: 100; easing.type: Easing.InCubic }
+  }
+  contentItem: Text {
+   text: tipRoot.text
+   color: "#f2f4fa"
+   font.pixelSize: 11
+   font.bold: true
+   textFormat: Text.PlainText
+  }
+  background: Rectangle {
+   radius: 9
+   color: "#f2141720"
+   border.width: 1
+   border.color: Qt.rgba(r.accent.r, r.accent.g, r.accent.b, 0.42)
+  }
+ }
  component Transport: Button {
   id:t
   required property string symbol
@@ -860,8 +891,7 @@ Item {
   implicitHeight:38
   hoverEnabled:true
   Accessible.name:label
-  ToolTip.visible:hovered
-  ToolTip.text:label
+  IslandTip { visible: t.hovered; text: t.label }
   contentItem:Item { K.Icon {anchors.centerIn:parent;width:21;height:21;source:t.symbol;isMask:true;color:t.primary?"#21152e":"#e4dcee"} }
   background:Rectangle{radius:18;color:t.primary?(t.down?"#a988cc":r.accent):(t.hovered?"#38303e":"#25232b")}
   onClicked:islandBridge.act(command,r.s.media.service||"")
@@ -875,9 +905,14 @@ Item {
  }
  component GhostButton: ToolButton {
   id: gb
+  property string tip: ""
   implicitWidth: 30
   implicitHeight: 30
   hoverEnabled: true
+  IslandTip {
+   visible: gb.hovered && (gb.tip !== "" || gb.Accessible.name !== "")
+   text: gb.tip !== "" ? gb.tip : gb.Accessible.name
+  }
   background: Rectangle {
    radius: width / 2
    color: gb.down ? Qt.rgba(1, 1, 1, 0.18) : gb.hovered ? Qt.rgba(1, 1, 1, 0.10) : "transparent"
@@ -892,7 +927,7 @@ Item {
    GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
   }
   border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
-  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.launcherMode&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
+  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=(r.focusMode==="jogos"&&r.gamingActive)?true:!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.launcherMode&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
   TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
   Rectangle {
    anchors.centerIn:parent;width:20;height:20;radius:10
@@ -919,28 +954,43 @@ Item {
   RowLayout {
    visible: !r.miniFinal && !r.miniWeather && !r.open && r.showGamingPill
    anchors.fill: parent
-   anchors.leftMargin: 14
-   anchors.rightMargin: 14
+   anchors.leftMargin: 12
+   anchors.rightMargin: 10
    spacing: 8
-   Rectangle { width: 7; height: 7; radius: 4; color: "#8ff0bb" }
-   Row {
-    spacing: 6
-    Layout.fillWidth: true
-    Text { text: "CPU " + (r.gamingData?.cpu ?? 0) + "%"; color: "#8ff0bb"; font.pixelSize: 12; font.bold: true }
-    Text { text: "·"; color: "#666d80"; font.pixelSize: 12; font.bold: true }
-    Text { text: "GPU " + (r.gamingData?.gpu ?? 0) + "%"; color: "#9bd7ff"; font.pixelSize: 12; font.bold: true }
+   Rectangle {
+    width: 7
+    height: 7
+    radius: 4
+    color: "#8ff0bb"
+    SequentialAnimation on opacity {
+     running: !r.open && r.showGamingPill
+     loops: Animation.Infinite
+     NumberAnimation { from: 1.0; to: 0.35; duration: 900; easing.type: Easing.InOutSine }
+     NumberAnimation { from: 0.35; to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+    }
    }
-   Item {
-    implicitWidth: 66
-    implicitHeight: 18
+   Row {
+    spacing: 7
+    Layout.fillWidth: true
+    Text { text: "CPU " + (r.gamingData?.cpu ?? 0) + "%"; color: (r.gamingData?.cpu ?? 0) >= 85 ? "#ff7b7b" : "#8ff0bb"; font.pixelSize: 12; font.bold: true }
+    Text { text: "·"; color: "#5f677a"; font.pixelSize: 12; font.bold: true }
+    Text { text: "GPU " + (r.gamingData?.gpu ?? 0) + "%"; color: (r.gamingData?.gpu ?? 0) >= 85 ? "#ff7b7b" : "#9bd7ff"; font.pixelSize: 12; font.bold: true }
+   }
+   Rectangle {
+    implicitWidth: 68
+    implicitHeight: 22
+    radius: 8
+    color: r.gamingShowFps ? "#252015" : "#211c2b"
+    border.width: 1
+    border.color: r.gamingShowFps ? "#4c3d19" : "#3a2f52"
     clip: true
     Text {
-     anchors.right: parent.right
+     anchors.horizontalCenter: parent.horizontalCenter
      y: (parent.height - height) / 2 + r.gamingMetricY
      opacity: r.gamingMetricOpacity
-     text: r.gamingShowFps ? ((r.gamingData?.fps ?? 0) > 0 ? ("FPS " + r.gamingData.fps) : ((r.gamingData?.hz ?? 60) + " Hz")) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
+     text: r.gamingShowFps ? ((r.gamingData?.fps ?? 0) > 0 ? (r.gamingData.fps + " FPS") : ((r.gamingData?.hz ?? 60) + " Hz")) : ("RAM " + (r.gamingData?.ram ?? 0) + "%")
      color: r.gamingShowFps ? "#ffcf70" : "#c1a0ff"
-     font.pixelSize: 12
+     font.pixelSize: 11
      font.bold: true
     }
    }
@@ -1016,7 +1066,6 @@ Item {
     verticalAlignment: Text.AlignVCenter
    }
    Accessible.name:r.pregameControls?"Voltar ao pré-jogo":"Mostrar controles"
-   ToolTip.visible:hovered;ToolTip.text:Accessible.name
    onClicked:{
     r.pregameControls=!r.pregameControls
     if(r.pregameControls)r.manualTools=true
@@ -1407,7 +1456,7 @@ Item {
      Note{anchors.centerIn:parent;text:Math.round(r.displayedCharge)+"";font.bold:true}
     }
     ColumnLayout{Layout.fillWidth:true;spacing:2
-     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":(r.activeDevice?.kind==="bt"?"BLUETOOTH":"ABACATÃO"))+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
+     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":r.gamingActive?"MODO GAMING":(r.activeDevice?.kind==="bt"?"BLUETOOTH":"ABACATÃO"))+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
      Item {
       Layout.fillWidth: true
       implicitHeight: headerTitle.implicitHeight
@@ -1419,7 +1468,7 @@ Item {
        opacity: r.playerView ? 1 : r.deviceTextOpacity
        font.pixelSize: 17
        font.bold: true
-       text: r.notice || (r.s.call ? "Microfone ativo" : r.playerView ? (r.s.media.playing ? "Tocando agora" : "Reprodução pausada") : r.s.low ? "Bateria fraca" : r.s.mute ? "Som silenciado" : (r.activeDevice?.kind === "bt" ? r.activeDevice.name : "Controles rápidos"))
+       text: r.notice || (r.s.call ? "Microfone ativo" : r.playerView ? (r.s.media.playing ? "Tocando agora" : "Reprodução pausada") : r.gamingActive ? (r.gamingData.game + " · Em jogo") : r.s.low ? "Bateria fraca" : r.s.mute ? "Som silenciado" : (r.activeDevice?.kind === "bt" ? r.activeDevice.name : "Controles rápidos"))
       }
      }
     }
@@ -1672,6 +1721,134 @@ Item {
    }
    Note{visible:r.s.call===true;text:"Discord · microfone ativo há "+r.elapsed}
    RowLayout{visible:r.s.call===true;Key{text:r.s.micMuted?"Ativar mic":"Mutar mic";commandName:"mic"}Key{text:"Saída de som";commandName:"audio"}Key{text:"Abrir chamada";commandName:"discord"}}
+   Rectangle {
+    id: gamingCard
+    Layout.fillWidth: true
+    visible: !r.playerView && r.gamingActive && !r.s.call
+    implicitHeight: gamingCardCol.implicitHeight + 20
+    radius: 15
+    border.width: 1
+    border.color: "#2b4a3e"
+    gradient: Gradient {
+     orientation: Gradient.Horizontal
+     GradientStop { position: 0; color: "#121d1a" }
+     GradientStop { position: 1; color: "#121622" }
+    }
+    ColumnLayout {
+     id: gamingCardCol
+     anchors.fill: parent
+     anchors.margins: 10
+     spacing: 8
+     RowLayout {
+      Layout.fillWidth: true
+      spacing: 6
+      Rectangle {
+       implicitWidth: gamingBadgeTxt.implicitWidth + 12
+       implicitHeight: 20
+       radius: 6
+       color: "#1b362b"
+       border.width: 1
+       border.color: "#2f644e"
+       Text {
+        id: gamingBadgeTxt
+        anchors.centerIn: parent
+        text: "●  AO VIVO"
+        color: "#8ff0bb"
+        font.pixelSize: 9
+        font.bold: true
+       }
+      }
+      Note {
+       Layout.fillWidth: true
+       text: (r.gamingData?.game || "Jogo") + ((r.gamingData?.session_sec ?? 0) >= 60 ? (" · " + Math.floor((r.gamingData?.session_sec ?? 0) / 60) + "m") : ((r.gamingData?.session_sec ?? 0) > 0 ? (" · " + r.gamingData.session_sec + "s") : ""))
+       color: "#d4dce8"
+       font.pixelSize: 12
+       font.bold: true
+      }
+      Rectangle {
+       implicitWidth: fpsPillTxt.implicitWidth + 12
+       implicitHeight: 22
+       radius: 7
+       color: "#292214"
+       border.width: 1
+       border.color: "#52401b"
+       Text {
+        id: fpsPillTxt
+        anchors.centerIn: parent
+        text: (r.gamingData?.fps ?? 0) > 0 ? (r.gamingData.fps + " FPS") : ((r.gamingData?.hz ?? 60) + " Hz")
+        color: "#ffcf70"
+        font.pixelSize: 11
+        font.bold: true
+       }
+      }
+     }
+     RowLayout {
+      Layout.fillWidth: true
+      spacing: 6
+      Repeater {
+       model: [
+        { label: "CPU", val: Number(r.gamingData?.cpu ?? 0), color: "#8ff0bb", sub: (r.gamingData?.cpu_ghz ?? 0) > 0 ? (r.gamingData.cpu_ghz + " GHz") : "Uso CPU" },
+        { label: "GPU", val: Number(r.gamingData?.gpu ?? 0), color: "#78c8ff", sub: "Motor 3D" },
+        { label: "RAM", val: Number(r.gamingData?.ram ?? 0), color: "#c1a0ff", sub: (r.gamingData?.ram_total ?? 0) > 0 ? ((r.gamingData.ram_used ?? 0) + "/" + r.gamingData.ram_total + " GB") : "Memória" }
+       ]
+       delegate: Rectangle {
+        required property var modelData
+        readonly property color barColor: modelData.val >= 85 ? "#ff7b7b" : (modelData.val >= 68 ? "#ffcf70" : modelData.color)
+        Layout.fillWidth: true
+        implicitHeight: 58
+        radius: 10
+        color: "#181c26"
+        border.width: 1
+        border.color: "#252b3a"
+        ColumnLayout {
+         anchors.fill: parent
+         anchors.margins: 7
+         spacing: 3
+         RowLayout {
+          Layout.fillWidth: true
+          Text { text: modelData.label; color: "#9aa3b8"; font.pixelSize: 10; font.bold: true; Layout.fillWidth: true }
+          Text { text: Math.round(modelData.val) + "%"; color: barColor; font.pixelSize: 12; font.bold: true }
+         }
+         Rectangle {
+          Layout.fillWidth: true
+          implicitHeight: 5
+          radius: 3
+          color: "#272d3d"
+          Rectangle {
+           height: parent.height
+           radius: 3
+           width: Math.max(4, parent.width * Math.max(0, Math.min(100, modelData.val)) / 100)
+           color: barColor
+           Behavior on width { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+          }
+         }
+         Text {
+          Layout.fillWidth: true
+          text: modelData.sub
+          color: "#768099"
+          font.pixelSize: 9
+          elide: Text.ElideRight
+         }
+        }
+       }
+      }
+     }
+     RowLayout {
+      Layout.fillWidth: true
+      spacing: 6
+      Key {
+       implicitHeight: 28
+       text: r.s.mute ? "🔊 Ativar som" : "🔇 Silenciar"
+       commandName: "mute"
+      }
+      Key {
+       implicitHeight: 28
+       text: "⚙ Ajustes"
+       commandName: "config"
+      }
+     }
+    }
+   }
    Rectangle{
     Layout.fillWidth:true;implicitHeight:76;visible:!!r.match&&!r.tableStage;radius:15
     gradient:Gradient{orientation:Gradient.Horizontal
@@ -1709,8 +1886,7 @@ Item {
       hoverEnabled:true
       focusPolicy:Qt.NoFocus
       Accessible.name:modelData.name
-      ToolTip.visible:hovered
-      ToolTip.text:modelData.name
+      IslandTip { visible: appBtn.hovered; text: modelData.name }
       background:Rectangle{radius:13;color:appBtn.down?"#485064":appBtn.hovered?"#353846":"#202127"}
       contentItem:Item {
        Image {

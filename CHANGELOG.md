@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.3
+- **Novo painel expandido do Modo Gaming**: ao expandir a Island em jogo (ou na prévia), exibe card completo com nome do jogo, tempo de sessão, badge FPS/Hz, barras animadas de **CPU** (com GHz), **GPU** e **RAM** (com GB usados/total) e atalhos rápidos (`Silenciar` e `Ajustes`), além de visual aprimorado na pílula compacta.
+- **Tooltips estilizados (`IslandTip`)**: substituídas as caixas padrão do sistema ("Continuar", "Pausar", botões e apps) por balões escuros arredondados combinando com as cores da Island.
+
 ## v2.0.2
 - **Reabertura e recuperação automática ao abrir o app**: clicar em `Island` / `Island.exe` com uma instância já aberta agora acorda e revela a ilha na tela imediatamente (ou reinicia o processo se ele tiver travado).
 - **Proteção contra fechamento acidental (`Alt+F4`)**: `QQuickView` não desaparece mais mantendo o processo preso em segundo plano.

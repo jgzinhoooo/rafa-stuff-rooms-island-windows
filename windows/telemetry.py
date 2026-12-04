@@ -226,17 +226,45 @@ class FpsSampler:
 
 _GPU = GpuSampler()
 _FPS = FpsSampler()
+_SESSION_GAME = ""
+_SESSION_START = 0.0
 psutil.cpu_percent(interval=None)
 
 
 def sample_gaming(enabled=True):
+    global _SESSION_GAME, _SESSION_START
     if not enabled:
-        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0}
+        _SESSION_GAME = ""
+        _SESSION_START = 0.0
+        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0, "ram_used": 0.0, "ram_total": 0, "cpu_ghz": 0.0, "session_sec": 0}
     game = detect_running_game()
     if not game:
-        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0}
+        _SESSION_GAME = ""
+        _SESSION_START = 0.0
+        return {"active": False, "game": "", "cpu": 0, "gpu": 0, "ram": 0, "fps": 0, "hz": 0, "ram_used": 0.0, "ram_total": 0, "cpu_ghz": 0.0, "session_sec": 0}
+    now = time.monotonic()
+    if game != _SESSION_GAME:
+        _SESSION_GAME = game
+        _SESSION_START = now
     cpu = max(0, min(100, round(psutil.cpu_percent(interval=None))))
-    ram = max(0, min(100, round(psutil.virtual_memory().percent)))
+    mem = psutil.virtual_memory()
+    ram = max(0, min(100, round(mem.percent)))
+    ram_used = round(mem.used / (1024 ** 3), 1)
+    ram_total = max(1, round(mem.total / (1024 ** 3)))
+    freq = psutil.cpu_freq()
+    cpu_ghz = round(freq.current / 1000.0, 1) if freq and freq.current else 0.0
     gpu = _GPU.sample()
     fps, hz = _FPS.sample()
-    return {"active": True, "game": game, "cpu": cpu, "gpu": gpu, "ram": ram, "fps": fps, "hz": hz}
+    return {
+        "active": True,
+        "game": game,
+        "cpu": cpu,
+        "gpu": gpu,
+        "ram": ram,
+        "fps": fps,
+        "hz": hz,
+        "ram_used": ram_used,
+        "ram_total": ram_total,
+        "cpu_ghz": cpu_ghz,
+        "session_sec": max(0, int(now - _SESSION_START)),
+    }
