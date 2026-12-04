@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.37 (patch 2)
+- Corrigida a lista de aplicativos em `apps.py` (removido limite antigo de 16 apps, incluída Área de Trabalho e `Get-StartApps` para encontrar apps Steam como **OBS Studio** e apps da Microsoft Store).
+- Adicionado suporte em `open_app()` para abrir URLs (`steam://...`) e apps UWP (`shell:AppsFolder\...`).
+
 ## v1.0.37 (patch 1)
 - Corrigido o foco automático no campo de busca do lançador (`AttachThreadInput` + `SetForegroundWindow` sem recriar a janela) para continuar digitando direto após pressionar a primeira letra na área de trabalho.
 - Corrigida a exibição dos ícones dos aplicativos no lançador (removido prefixo `file:///` duplicado e adicionado badge de inicial quando não há ícone).

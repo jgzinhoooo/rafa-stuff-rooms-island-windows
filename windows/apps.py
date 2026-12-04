@@ -26,18 +26,21 @@ $cache = $env:ISLAND_ICON_CACHE
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
 $roots = @(
   (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs"),
-  (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs")
+  (Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs"),
+  [Environment]::GetFolderPath("Desktop"),
+  [Environment]::GetFolderPath("CommonDesktopDirectory")
 )
 $shell = New-Object -ComObject WScript.Shell
 $seen = @{}
+$seenNames = @{}
 $result = @()
 
 foreach ($root in $roots) {
-  if (-not (Test-Path -LiteralPath $root)) { continue }
+  if ([string]::IsNullOrWhiteSpace($root) -or -not (Test-Path -LiteralPath $root)) { continue }
   Get-ChildItem -LiteralPath $root -Filter *.lnk -File -Recurse |
     Sort-Object Name |
     ForEach-Object {
-      if ($result.Count -ge 120) { return }
+      if ($result.Count -ge 200) { return }
       $shortcut = $shell.CreateShortcut($_.FullName)
       $target = $shortcut.TargetPath
       if ([string]::IsNullOrWhiteSpace($target) -or -not (Test-Path -LiteralPath $target)) { return }
@@ -50,6 +53,7 @@ foreach ($root in $roots) {
       $key = $target.ToLowerInvariant()
       if ($seen.ContainsKey($key)) { return }
       $seen[$key] = $true
+      $seenNames[$name.ToLowerInvariant()] = $true
 
       $iconLocation = $shortcut.IconLocation
       if ([string]::IsNullOrWhiteSpace($iconLocation)) { $iconLocation = $target }
@@ -93,6 +97,22 @@ foreach ($root in $roots) {
         icon = if (Test-Path -LiteralPath $iconFile) { $iconFile } else { "" }
       }
     }
+}
+Get-StartApps | Sort-Object Name | ForEach-Object {
+  if ($result.Count -ge 200) { return }
+  $appName = [string]$_.Name
+  $appId = [string]$_.AppID
+  if ([string]::IsNullOrWhiteSpace($appName) -or [string]::IsNullOrWhiteSpace($appId)) { return }
+  if ($appName -match "(?i)uninstall|setup|readme|manual|documentation|help|support") { return }
+  if ($seenNames.ContainsKey($appName.ToLowerInvariant())) { return }
+  $cmd = if ($appId -match "^[a-zA-Z]+://") { $appId } elseif ($appId -match "!") { "shell:AppsFolder\$appId" } else { $appId }
+  $seenNames[$appName.ToLowerInvariant()] = $true
+  $result += [PSCustomObject]@{
+    name = $appName
+    command = $cmd
+    arguments = ""
+    icon = ""
+  }
 }
 if ($result.Count -eq 0) { "[]" } else { $result | ConvertTo-Json -Compress }
 """.strip()
@@ -152,4 +172,4 @@ def discover_apps():
             "arguments": str(item.get("arguments", "")),
             "icon": Path(icon).as_uri() if icon else "",
         })
-    return apps[:16]
+    return apps[:200]

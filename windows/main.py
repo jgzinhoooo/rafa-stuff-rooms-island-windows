@@ -115,14 +115,25 @@ class Bridge(QObject):
     @Slot(str, str)
     def open_app(self, command, arguments=""):
         try:
-            executable = Path(command)
-            if not executable.exists():
+            cmd = str(command or "").strip()
+            if not cmd:
                 return
-            extra = shlex.split(arguments, posix=False) if arguments else []
-            subprocess.Popen(
-                [str(executable), *extra],
-                cwd=str(executable.parent),
-            )
+            if cmd.startswith("shell:"):
+                subprocess.Popen(["explorer.exe", cmd])
+                return
+            if "://" in cmd:
+                QDesktopServices.openUrl(QUrl(cmd))
+                return
+            executable = Path(cmd)
+            if executable.exists():
+                extra = shlex.split(arguments, posix=False) if arguments else []
+                subprocess.Popen(
+                    [str(executable), *extra],
+                    cwd=str(executable.parent),
+                )
+                return
+            if "!" in cmd:
+                subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{cmd}"])
         except (OSError, ValueError):
             pass
 
