@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Layouts
 import org.kde.kirigami as K
 import "Scores.js" as Scores
+import "LauncherIntel.js" as Intel
 Item {
  id:r
  property var s: ({media:{}})
@@ -519,52 +520,30 @@ Item {
  property real launcherAnimOpacity: 1
  property real launcherAnimY: 0
  readonly property var filteredApps: {
-  const q = (launcherQuery || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
+  const q = (launcherQuery || "").trim()
   const src = r.allApps && r.allApps.length ? r.allApps : r.appLaunchers
   if (!q) return src.slice(0, 4).map(a => Object.assign({}, a, {kind: "app"}))
-  const starts = []
-  const contains = []
+  const scored = []
   for (const app of src) {
-   const name = String(app.name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-   if (name.startsWith(q)) starts.push(Object.assign({}, app, {kind: "app"}))
-   else if (name.indexOf(q) >= 0) contains.push(Object.assign({}, app, {kind: "app"}))
+   const s = Intel.matchScore(q, app.name || "")
+   if (s >= 56) scored.push({score: s, app: Object.assign({}, app, {kind: "app"})})
   }
-  return starts.concat(contains).slice(0, 4)
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, 4).map(x => x.app)
  }
  readonly property var launcherItems: {
   const raw = (launcherQuery || "").trim()
-  const q = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  const q = Intel.normalize(raw)
   const apps = filteredApps || []
   const files = (q.length >= 2 ? (r.launcherFiles || []) : []).slice(0, 3)
-  const actions = []
-  const builtin = [
-   {name: "Abrir Island Config", keys: "config configuracoes ajustes settings", kind: "action", iconText: "⚙", badge: "AÇÃO", actCmd: "config"},
-   {name: "Logs de atualização", keys: "logs atualizacao changelog versao", kind: "action", iconText: "📝", badge: "AÇÃO", actCmd: "logs"},
-   {name: "Bloquear tela", keys: "bloquear lock travar tela", kind: "action", iconText: "🔒", badge: "AÇÃO", actCmd: "lock_screen"},
-   {name: "Pasta Downloads", keys: "downloads baixar pasta", kind: "action", iconText: "📁", badge: "PASTA", actCmd: "open_downloads"},
-   {name: "Pasta Documentos", keys: "documentos pasta", kind: "action", iconText: "📁", badge: "PASTA", actCmd: "open_documents"}
-  ]
-  if (q) {
-   for (const b of builtin) {
-    if (b.keys.indexOf(q) >= 0 || b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").indexOf(q) >= 0) {
-     actions.push(b)
-    }
-   }
+  if (!raw) {
+   return apps.concat([{name: "Abrir Island Config", kind: "action", iconText: "⚙", badge: "AÇÃO", actCmd: "config"}]).slice(0, 6)
   }
-  if (raw.length >= 2) {
-   const gptPrompt = q.startsWith("chatgpt ") ? raw.slice(8).trim() : (q.startsWith("gpt ") ? raw.slice(4).trim() : raw)
-   if (gptPrompt) {
-    actions.push({name: "Perguntar ao ChatGPT: " + gptPrompt, kind: "action", iconText: "✨", badge: "IA", url: "https://chatgpt.com/?q=" + encodeURIComponent(gptPrompt)})
-   }
-   actions.push({name: "Pesquisar no Google: " + raw, kind: "action", iconText: "🌐", badge: "WEB", url: "https://www.google.com/search?q=" + encodeURIComponent(raw)})
-   if (q.startsWith("yt ") || q.startsWith("youtube ") || (apps.length === 0 && files.length === 0)) {
-    const ytQ = q.startsWith("yt ") ? raw.slice(3).trim() : (q.startsWith("youtube ") ? raw.slice(8).trim() : raw)
-    if (ytQ) actions.push({name: "Pesquisar no YouTube: " + ytQ, kind: "action", iconText: "▶", badge: "YT", url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(ytQ)})
-   }
-  } else if (!q) {
-   actions.push(builtin[0])
+  const smart = Intel.buildSmartActions(raw, apps.length, files.length)
+  if (smart.prioritize) {
+   return smart.actions.concat(apps, files).slice(0, 7)
   }
-  return apps.concat(files, actions).slice(0, 7)
+  return apps.concat(files, smart.actions).slice(0, 7)
  }
  Timer {
   id: fileSearchTimer
@@ -624,6 +603,12 @@ Item {
   if (item.kind === "file") {
    islandBridge.openPath(item.path || "")
   } else if (item.kind === "action") {
+   if (item.copyText) {
+    islandBridge.copyText(item.copyText)
+    r.closeLauncher(true)
+    r.toast("Copiado: " + item.copyText)
+    return
+   }
    if (item.url) islandBridge.openUrl(item.url)
    else if (item.actCmd) islandBridge.act(item.actCmd, "")
   } else if (item.command) {
@@ -1079,7 +1064,7 @@ Item {
       Layout.fillWidth: true
       text: r.launcherQuery
       onTextChanged: { r.launcherQuery = text; r.launcherIndex = 0; fileSearchTimer.restart() }
-      placeholderText: "Apps, arquivos ou pergunte ao ChatGPT..."
+      placeholderText: "Apps, locais, arquivos ou pergunte algo..."
       placeholderTextColor: "#7e869b"
       color: "white"
       font.pixelSize: 14
@@ -1103,7 +1088,7 @@ Item {
    }
    Item {
     Layout.fillWidth: true
-    implicitHeight: r.launcherItems.length ? (r.launcherItems.length * 40) : 34
+    implicitHeight: r.launcherItems.length ? (r.launcherItems.length * 46) : 34
     Behavior on implicitHeight { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     Note {
      visible: !r.launcherItems.length
@@ -1114,9 +1099,9 @@ Item {
     Rectangle {
      visible: r.launcherItems.length > 0
      width: parent.width
-     height: 36
+     height: 42
      radius: 10
-     y: r.launcherIndex * 40
+     y: r.launcherIndex * 46
      color: "#262a3a"
      border.width: 1
      border.color: "#394058"
@@ -1131,7 +1116,7 @@ Item {
        required property var modelData
        required property int index
        width: parent.width
-       height: 36
+       height: 42
        RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 10
@@ -1173,9 +1158,9 @@ Item {
           color: index === r.launcherIndex ? "white" : "#d0d5e2"
          }
          Note {
-          visible: modelData.kind === "file" && !!(modelData.folder)
+          visible: !!(modelData.subtitle || (modelData.kind === "file" && modelData.folder))
           Layout.fillWidth: true
-          text: modelData.folder || ""
+          text: modelData.subtitle || modelData.folder || ""
           color: "#858da3"
           font.pixelSize: 10
          }
@@ -1197,7 +1182,7 @@ Item {
         }
         Text {
          visible: index === r.launcherIndex
-         text: "Abrir ↵"
+         text: modelData.copyText ? "Copiar ↵" : "Abrir ↵"
          color: r.accent
          font.pixelSize: 11
          font.bold: true

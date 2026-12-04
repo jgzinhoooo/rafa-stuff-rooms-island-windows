@@ -1,7 +1,9 @@
 import asyncio
 import base64
 import ctypes
+import difflib
 import hashlib
+import unicodedata
 import json
 import os
 from pathlib import Path
@@ -121,6 +123,12 @@ class Bridge(QObject):
             self.on_set_launcher_focus(bool(enabled))
 
     @Slot(str)
+    def copyText(self, text):
+        cb = QApplication.clipboard()
+        if cb and text is not None:
+            cb.setText(str(text))
+
+    @Slot(str)
     def openUrl(self, url):
         if url:
             QDesktopServices.openUrl(QUrl(str(url)))
@@ -134,15 +142,20 @@ class Bridge(QObject):
         except OSError:
             pass
 
+    @staticmethod
+    def _fold(text):
+        nfkd = unicodedata.normalize("NFKD", str(text or "").lower())
+        return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
     @Slot(str)
     def searchFiles(self, query):
-        q = str(query or "").strip().lower()
+        q = self._fold(query).strip()
         if len(q) < 2:
             self.filesFound.emit([])
             return
 
         def worker():
-            matches = []
+            scored = []
             home = Path.home()
             roots = [
                 ("Área de Trabalho", home / "Desktop"),
@@ -166,20 +179,29 @@ class Bridge(QObject):
                         for name in files:
                             if name.startswith("."):
                                 continue
-                            if q in name.lower():
+                            nf = self._fold(name)
+                            score = 0
+                            if nf.startswith(q):
+                                score = 95
+                            elif q in nf:
+                                score = 85
+                            elif len(q) >= 4:
+                                stem = self._fold(Path(name).stem)
+                                ratio = difflib.SequenceMatcher(None, q, stem[:max(len(q) + 3, len(q))]).ratio()
+                                if ratio >= 0.72:
+                                    score = int(ratio * 78)
+                            if score > 0:
                                 full = Path(cur) / name
-                                matches.append({
+                                scored.append((score, {
                                     "name": name,
                                     "folder": label,
                                     "path": str(full),
                                     "kind": "file",
-                                })
-                                if len(matches) >= 5:
-                                    self.filesFound.emit(matches)
-                                    return
+                                }))
                 except OSError:
                     continue
-            self.filesFound.emit(matches)
+            scored.sort(key=lambda item: item[0], reverse=True)
+            self.filesFound.emit([item[1] for item in scored[:5]])
 
         threading.Thread(target=worker, daemon=True).start()
 

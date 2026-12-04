@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.1
+- **Inteligência semântica e tolerância a erros (`LauncherIntel.js`)**: o lançador agora entende perguntas naturais, localização e erros de digitação (ex.: `hortifruti mais perto`, `ortfruti pertu`, `chorme`, `famarci perto`).
+- **Recomendações inteligentes**: pesquisas de locais recomendam **Google Maps** e **Waze** no topo com correção automática (`"Entendido: ..."`), além de **Calculadora instantânea** (com cópia via `Enter`), **Clima**, **Google Shopping / Mercado Livre**, **YouTube** e **ChatGPT**.
+- Busca de arquivos em `main.py` agora também ignora acentos e aceita pequenas variações de escrita.
+
 ## v1.0.38
 - **Qualquer app instalado**: `apps.py` agora também lê `App Paths` do Registro do Windows (`HKLM`/`HKCU`) e `%LOCALAPPDATA%\Programs` (até 400 apps).
 - **Busca de arquivos**: o lançador agora pesquisa arquivos em Área de Trabalho, Documentos, Downloads, Imagens, Músicas e Vídeos e abre direto com `Enter`.
