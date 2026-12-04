@@ -15,11 +15,15 @@ Item {
     {name:"Arquivos",command:"",arguments:"",icon:""}
  ]
  property var allApps: []
+ property var launcherFiles: []
  Connections {
     target:islandBridge
     function onAppsChanged(items) {
         r.allApps = items || []
         if(items && items.length) r.appLaunchers=items.slice(0,4)
+    }
+    function onFilesFound(items) {
+        r.launcherFiles = items || []
     }
     function onLauncherTriggered(ch) {
         r.openLauncher(ch || "")
@@ -517,15 +521,55 @@ Item {
  readonly property var filteredApps: {
   const q = (launcherQuery || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim()
   const src = r.allApps && r.allApps.length ? r.allApps : r.appLaunchers
-  if (!q) return src.slice(0, 5)
+  if (!q) return src.slice(0, 4).map(a => Object.assign({}, a, {kind: "app"}))
   const starts = []
   const contains = []
   for (const app of src) {
    const name = String(app.name || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-   if (name.startsWith(q)) starts.push(app)
-   else if (name.indexOf(q) >= 0) contains.push(app)
+   if (name.startsWith(q)) starts.push(Object.assign({}, app, {kind: "app"}))
+   else if (name.indexOf(q) >= 0) contains.push(Object.assign({}, app, {kind: "app"}))
   }
-  return starts.concat(contains).slice(0, 6)
+  return starts.concat(contains).slice(0, 4)
+ }
+ readonly property var launcherItems: {
+  const raw = (launcherQuery || "").trim()
+  const q = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  const apps = filteredApps || []
+  const files = (q.length >= 2 ? (r.launcherFiles || []) : []).slice(0, 3)
+  const actions = []
+  const builtin = [
+   {name: "Abrir Island Config", keys: "config configuracoes ajustes settings", kind: "action", iconText: "⚙", badge: "AÇÃO", actCmd: "config"},
+   {name: "Logs de atualização", keys: "logs atualizacao changelog versao", kind: "action", iconText: "📝", badge: "AÇÃO", actCmd: "logs"},
+   {name: "Bloquear tela", keys: "bloquear lock travar tela", kind: "action", iconText: "🔒", badge: "AÇÃO", actCmd: "lock_screen"},
+   {name: "Pasta Downloads", keys: "downloads baixar pasta", kind: "action", iconText: "📁", badge: "PASTA", actCmd: "open_downloads"},
+   {name: "Pasta Documentos", keys: "documentos pasta", kind: "action", iconText: "📁", badge: "PASTA", actCmd: "open_documents"}
+  ]
+  if (q) {
+   for (const b of builtin) {
+    if (b.keys.indexOf(q) >= 0 || b.name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").indexOf(q) >= 0) {
+     actions.push(b)
+    }
+   }
+  }
+  if (raw.length >= 2) {
+   const gptPrompt = q.startsWith("chatgpt ") ? raw.slice(8).trim() : (q.startsWith("gpt ") ? raw.slice(4).trim() : raw)
+   if (gptPrompt) {
+    actions.push({name: "Perguntar ao ChatGPT: " + gptPrompt, kind: "action", iconText: "✨", badge: "IA", url: "https://chatgpt.com/?q=" + encodeURIComponent(gptPrompt)})
+   }
+   actions.push({name: "Pesquisar no Google: " + raw, kind: "action", iconText: "🌐", badge: "WEB", url: "https://www.google.com/search?q=" + encodeURIComponent(raw)})
+   if (q.startsWith("yt ") || q.startsWith("youtube ") || (apps.length === 0 && files.length === 0)) {
+    const ytQ = q.startsWith("yt ") ? raw.slice(3).trim() : (q.startsWith("youtube ") ? raw.slice(8).trim() : raw)
+    if (ytQ) actions.push({name: "Pesquisar no YouTube: " + ytQ, kind: "action", iconText: "▶", badge: "YT", url: "https://www.youtube.com/results?search_query=" + encodeURIComponent(ytQ)})
+   }
+  } else if (!q) {
+   actions.push(builtin[0])
+  }
+  return apps.concat(files, actions).slice(0, 7)
+ }
+ Timer {
+  id: fileSearchTimer
+  interval: 90
+  onTriggered: if (r.launcherMode) islandBridge.searchFiles(r.launcherQuery)
  }
  ParallelAnimation {
   id: launcherOpenAnim
@@ -551,6 +595,7 @@ Item {
   r.fastReveal = true
   r.launcherMode = true
   r.launcherQuery = String(initialText || "")
+  r.launcherFiles = []
   r.launcherIndex = 0
   r.launcherAnimOpacity = 0
   r.launcherAnimY = -10
@@ -560,20 +605,30 @@ Item {
   launcherInput.forceActiveFocus()
   launcherInput.cursorPosition = launcherInput.text.length
   launcherFocusTimer.restart()
+  if (r.launcherQuery.trim().length >= 2) fileSearchTimer.restart()
  }
  function closeLauncher(collapseToo) {
   r.launcherMode = false
   r.launcherQuery = ""
+  r.launcherFiles = []
   r.launcherIndex = 0
+  fileSearchTimer.stop()
   islandBridge.setLauncherFocus(false)
   if (collapseToo && !over.hovered && !r.ringing && !r.stormMessage && !r.spotlight && !r.updatingActive) r.collapse()
  }
  function launchSelectedApp(idx) {
-  const list = r.filteredApps
+  const list = r.launcherItems
   if (!list || !list.length) return
   const item = list[Math.max(0, Math.min(idx, list.length - 1))]
-  if (!item || !item.command) return
-  islandBridge.openApp(item.command, item.arguments || "")
+  if (!item) return
+  if (item.kind === "file") {
+   islandBridge.openPath(item.path || "")
+  } else if (item.kind === "action") {
+   if (item.url) islandBridge.openUrl(item.url)
+   else if (item.actCmd) islandBridge.act(item.actCmd, "")
+  } else if (item.command) {
+   islandBridge.openApp(item.command, item.arguments || "")
+  }
   r.closeLauncher(true)
  }
  property bool fastReveal: false
@@ -1023,14 +1078,14 @@ Item {
       id: launcherInput
       Layout.fillWidth: true
       text: r.launcherQuery
-      onTextChanged: { r.launcherQuery = text; r.launcherIndex = 0 }
-      placeholderText: "Abrir aplicativo..."
+      onTextChanged: { r.launcherQuery = text; r.launcherIndex = 0; fileSearchTimer.restart() }
+      placeholderText: "Apps, arquivos ou pergunte ao ChatGPT..."
       placeholderTextColor: "#7e869b"
       color: "white"
       font.pixelSize: 14
       background: Item {}
       selectByMouse: true
-      Keys.onDownPressed: r.launcherIndex = Math.min(Math.max(0, r.filteredApps.length - 1), r.launcherIndex + 1)
+      Keys.onDownPressed: r.launcherIndex = Math.min(Math.max(0, r.launcherItems.length - 1), r.launcherIndex + 1)
       Keys.onUpPressed: r.launcherIndex = Math.max(0, r.launcherIndex - 1)
       Keys.onReturnPressed: r.launchSelectedApp(r.launcherIndex)
       Keys.onEnterPressed: r.launchSelectedApp(r.launcherIndex)
@@ -1048,16 +1103,16 @@ Item {
    }
    Item {
     Layout.fillWidth: true
-    implicitHeight: r.filteredApps.length ? (r.filteredApps.length * 40) : 34
+    implicitHeight: r.launcherItems.length ? (r.launcherItems.length * 40) : 34
     Behavior on implicitHeight { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
     Note {
-     visible: !r.filteredApps.length
+     visible: !r.launcherItems.length
      anchors.centerIn: parent
-     text: "Nenhum aplicativo encontrado"
+     text: "Nenhum resultado encontrado"
      color: "#8f96ab"
     }
     Rectangle {
-     visible: r.filteredApps.length > 0
+     visible: r.launcherItems.length > 0
      width: parent.width
      height: 36
      radius: 10
@@ -1071,7 +1126,7 @@ Item {
      width: parent.width
      spacing: 4
      Repeater {
-      model: r.filteredApps
+      model: r.launcherItems
       delegate: Item {
        required property var modelData
        required property int index
@@ -1087,7 +1142,7 @@ Item {
          Layout.preferredHeight: 24
          Image {
           anchors.fill: parent
-          visible: !!(modelData.icon)
+          visible: modelData.kind === "app" && !!(modelData.icon)
           source: modelData.icon || ""
           sourceSize: Qt.size(64, 64)
           fillMode: Image.PreserveAspectFit
@@ -1097,22 +1152,48 @@ Item {
          Rectangle {
           anchors.fill: parent
           radius: 6
-          color: "#2e3346"
-          visible: !(modelData.icon)
+          color: modelData.kind === "action" ? "#273348" : modelData.kind === "file" ? "#2b2f3d" : "#2e3346"
+          visible: modelData.kind !== "app" || !(modelData.icon)
           Text {
            anchors.centerIn: parent
-           text: (modelData.name || "?").slice(0, 1).toUpperCase()
+           text: modelData.kind === "file" ? "📄" : (modelData.iconText || (modelData.name || "?").slice(0, 1).toUpperCase())
            color: "#d4d8e4"
            font.pixelSize: 12
            font.bold: true
           }
          }
         }
-        Note {
+        ColumnLayout {
          Layout.fillWidth: true
-         text: modelData.name || ""
-         font.bold: index === r.launcherIndex
-         color: index === r.launcherIndex ? "white" : "#d0d5e2"
+         spacing: 0
+         Note {
+          Layout.fillWidth: true
+          text: modelData.name || ""
+          font.bold: index === r.launcherIndex
+          color: index === r.launcherIndex ? "white" : "#d0d5e2"
+         }
+         Note {
+          visible: modelData.kind === "file" && !!(modelData.folder)
+          Layout.fillWidth: true
+          text: modelData.folder || ""
+          color: "#858da3"
+          font.pixelSize: 10
+         }
+        }
+        Rectangle {
+         visible: index !== r.launcherIndex && (modelData.kind === "file" || modelData.kind === "action")
+         implicitWidth: badgeTxt.implicitWidth + 10
+         implicitHeight: 18
+         radius: 5
+         color: "#222534"
+         Text {
+          id: badgeTxt
+          anchors.centerIn: parent
+          text: modelData.kind === "file" ? "ARQUIVO" : (modelData.badge || "AÇÃO")
+          color: "#8f98b2"
+          font.pixelSize: 9
+          font.bold: true
+         }
         }
         Text {
          visible: index === r.launcherIndex

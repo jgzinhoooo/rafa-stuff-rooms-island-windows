@@ -99,7 +99,7 @@ foreach ($root in $roots) {
     }
 }
 Get-StartApps | Sort-Object Name | ForEach-Object {
-  if ($result.Count -ge 200) { return }
+  if ($result.Count -ge 400) { return }
   $appName = [string]$_.Name
   $appId = [string]$_.AppID
   if ([string]::IsNullOrWhiteSpace($appName) -or [string]::IsNullOrWhiteSpace($appId)) { return }
@@ -112,6 +112,49 @@ Get-StartApps | Sort-Object Name | ForEach-Object {
     command = $cmd
     arguments = ""
     icon = ""
+  }
+}
+foreach ($regRoot in @("HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths")) {
+  if (-not (Test-Path $regRoot)) { continue }
+  Get-ChildItem $regRoot -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($result.Count -ge 400) { return }
+    $exe = (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue)."(default)"
+    if ([string]::IsNullOrWhiteSpace($exe)) { return }
+    $exe = $exe.Trim('"')
+    if (-not (Test-Path -LiteralPath $exe)) { return }
+    $key = $exe.ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { return }
+    $appName = [IO.Path]::GetFileNameWithoutExtension($_.PSChildName)
+    if ([string]::IsNullOrWhiteSpace($appName) -or $seenNames.ContainsKey($appName.ToLowerInvariant())) { return }
+    if ($appName -match "(?i)uninstall|setup|update|helper|crash") { return }
+    $seen[$key] = $true
+    $seenNames[$appName.ToLowerInvariant()] = $true
+    $result += [PSCustomObject]@{
+      name = $appName
+      command = $exe
+      arguments = ""
+      icon = ""
+    }
+  }
+}
+$localProgs = Join-Path $env:LOCALAPPDATA "Programs"
+if (Test-Path -LiteralPath $localProgs) {
+  Get-ChildItem -LiteralPath $localProgs -Filter *.exe -File -Recurse -Depth 2 -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($result.Count -ge 400) { return }
+    $exe = $_.FullName
+    $key = $exe.ToLowerInvariant()
+    if ($seen.ContainsKey($key)) { return }
+    $appName = [IO.Path]::GetFileNameWithoutExtension($_.Name)
+    if ($appName -match "(?i)uninstall|setup|update|helper|crash|elevate|squirrel") { return }
+    if ($seenNames.ContainsKey($appName.ToLowerInvariant())) { return }
+    $seen[$key] = $true
+    $seenNames[$appName.ToLowerInvariant()] = $true
+    $result += [PSCustomObject]@{
+      name = $appName
+      command = $exe
+      arguments = ""
+      icon = ""
+    }
   }
 }
 if ($result.Count -eq 0) { "[]" } else { $result | ConvertTo-Json -Compress }
@@ -172,4 +215,4 @@ def discover_apps():
             "arguments": str(item.get("arguments", "")),
             "icon": Path(icon).as_uri() if icon else "",
         })
-    return apps[:200]
+    return apps[:400]

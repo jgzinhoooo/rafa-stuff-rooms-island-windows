@@ -44,6 +44,7 @@ class Bridge(QObject):
     # The QML layer listens for this signal when refreshing the app launcher.
     # Without declaring it, QQuickView fails while loading Dot.qml on Windows.
     appsChanged = Signal("QVariantList")
+    filesFound = Signal("QVariantList")
     updated = Signal("QVariantMap")
     configChanged = Signal("QVariantMap")
     launcherTriggered = Signal(str)
@@ -71,6 +72,17 @@ class Bridge(QObject):
                 subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe"))])
             else:
                 subprocess.Popen([sys.executable, str(HERE / "config_app.py")])
+        elif command == "lock_screen":
+            if os.name == "nt":
+                ctypes.windll.user32.LockWorkStation()
+        elif command == "open_downloads":
+            dl = Path.home() / "Downloads"
+            if dl.exists():
+                os.startfile(str(dl))
+        elif command == "open_documents":
+            docs = Path.home() / "Documents"
+            if docs.exists():
+                os.startfile(str(docs))
         elif command == "logs":
             if getattr(sys, "frozen", False):
                 subprocess.Popen([str(Path(sys.executable).with_name("Island Config.exe")), "--logs"])
@@ -107,6 +119,69 @@ class Bridge(QObject):
     def setLauncherFocus(self, enabled):
         if self.on_set_launcher_focus:
             self.on_set_launcher_focus(bool(enabled))
+
+    @Slot(str)
+    def openUrl(self, url):
+        if url:
+            QDesktopServices.openUrl(QUrl(str(url)))
+
+    @Slot(str)
+    def openPath(self, path_str):
+        try:
+            target = Path(str(path_str or ""))
+            if target.exists():
+                os.startfile(str(target))
+        except OSError:
+            pass
+
+    @Slot(str)
+    def searchFiles(self, query):
+        q = str(query or "").strip().lower()
+        if len(q) < 2:
+            self.filesFound.emit([])
+            return
+
+        def worker():
+            matches = []
+            home = Path.home()
+            roots = [
+                ("Área de Trabalho", home / "Desktop"),
+                ("Documentos", home / "Documents"),
+                ("Downloads", home / "Downloads"),
+                ("Imagens", home / "Pictures"),
+                ("Músicas", home / "Music"),
+                ("Vídeos", home / "Videos"),
+            ]
+            skip = {"node_modules", ".git", "__pycache__", ".venv", "venv"}
+            for label, root in roots:
+                if not root.exists():
+                    continue
+                try:
+                    for cur, dirs, files in os.walk(root):
+                        rel_parts = Path(cur).relative_to(root).parts
+                        if len(rel_parts) >= 3:
+                            dirs[:] = []
+                        else:
+                            dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in skip]
+                        for name in files:
+                            if name.startswith("."):
+                                continue
+                            if q in name.lower():
+                                full = Path(cur) / name
+                                matches.append({
+                                    "name": name,
+                                    "folder": label,
+                                    "path": str(full),
+                                    "kind": "file",
+                                })
+                                if len(matches) >= 5:
+                                    self.filesFound.emit(matches)
+                                    return
+                except OSError:
+                    continue
+            self.filesFound.emit(matches)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     @Slot(str, str)
     def openApp(self, command, arguments=""):

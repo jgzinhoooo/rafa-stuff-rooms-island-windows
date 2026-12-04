@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.38
+- **Qualquer app instalado**: `apps.py` agora também lê `App Paths` do Registro do Windows (`HKLM`/`HKCU`) e `%LOCALAPPDATA%\Programs` (até 400 apps).
+- **Busca de arquivos**: o lançador agora pesquisa arquivos em Área de Trabalho, Documentos, Downloads, Imagens, Músicas e Vídeos e abre direto com `Enter`.
+- **Ações rápidas**: adicionadas ações integradas no lançador como **Perguntar ao ChatGPT**, **Pesquisar no Google**, **Pesquisar no YouTube**, **Bloquear tela**, **Abrir Downloads/Documentos**, **Island Config** e **Logs**.
+
 ## v1.0.37 (patch 2)
 - Corrigida a lista de aplicativos em `apps.py` (removido limite antigo de 16 apps, incluída Área de Trabalho e `Get-StartApps` para encontrar apps Steam como **OBS Studio** e apps da Microsoft Store).
 - Adicionado suporte em `open_app()` para abrir URLs (`steam://...`) e apps UWP (`shell:AppsFolder\...`).
