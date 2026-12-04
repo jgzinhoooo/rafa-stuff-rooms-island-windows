@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v1.0.37 (patch 1)
+- Corrigido o foco automático no campo de busca do lançador (`AttachThreadInput` + `SetForegroundWindow` sem recriar a janela) para continuar digitando direto após pressionar a primeira letra na área de trabalho.
+- Corrigida a exibição dos ícones dos aplicativos no lançador (removido prefixo `file:///` duplicado e adicionado badge de inicial quando não há ícone).
+
 ## v1.0.37
 - Novo **Lançador de Aplicativos animado** na Island (estilo KRunner/Spotlight do Linux): quando nenhum app está selecionado na área de trabalho (`Progman`/`WorkerW`), basta digitar qualquer letra ou número para abrir a busca animada com ícones, filtro instantâneo, navegação por setas e `Enter` para abrir o aplicativo (ou clicar em `⌘` no cabeçalho).
 - Descoberta de aplicativos ampliada para até 120 apps do Menu Iniciar em `apps.py`.

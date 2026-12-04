@@ -363,8 +363,7 @@ def main():
     bridge = Bridge()
     view = QQuickView()
     view.setColor(QColor("transparent"))
-    view.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
-                  Qt.WindowDoesNotAcceptFocus)
+    view.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
     installed_version = get_installed_version()
     view.rootContext().setContextProperty("islandBridge", bridge)
     view.rootContext().setContextProperty("islandConfig", settings)
@@ -417,13 +416,24 @@ def main():
         launcher_focus_active = bool(enabled)
         if "--smoke" in sys.argv:
             return
-        view.setFlag(Qt.WindowDoesNotAcceptFocus, not launcher_focus_active)
         ensure_topmost()
         if launcher_focus_active and os.name == "nt":
             try:
+                user32 = ctypes.windll.user32
+                kernel32 = ctypes.windll.kernel32
                 hwnd = int(view.winId())
                 if hwnd:
-                    ctypes.windll.user32.SetForegroundWindow(hwnd)
+                    fg = user32.GetForegroundWindow()
+                    fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+                    cur_tid = kernel32.GetCurrentThreadId()
+                    attached = False
+                    if fg_tid and fg_tid != cur_tid:
+                        attached = bool(user32.AttachThreadInput(fg_tid, cur_tid, True))
+                    user32.BringWindowToTop(hwnd)
+                    user32.SetForegroundWindow(hwnd)
+                    user32.SetFocus(hwnd)
+                    if attached:
+                        user32.AttachThreadInput(fg_tid, cur_tid, False)
                 view.requestActivate()
             except Exception:
                 pass

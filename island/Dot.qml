@@ -532,6 +532,17 @@ Item {
   NumberAnimation { target: r; property: "launcherAnimOpacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
   NumberAnimation { target: r; property: "launcherAnimY"; from: -10; to: 0; duration: 220; easing.type: Easing.OutCubic }
  }
+ Timer {
+  id: launcherFocusTimer
+  interval: 45
+  onTriggered: {
+   if (r.launcherMode) {
+    islandBridge.setLauncherFocus(true)
+    launcherInput.forceActiveFocus()
+    launcherInput.cursorPosition = launcherInput.text.length
+   }
+  }
+ }
  function openLauncher(initialText) {
   if (closePhase) interruptClose()
   dismiss.stop()
@@ -548,6 +559,7 @@ Item {
   launcherOpenAnim.restart()
   launcherInput.forceActiveFocus()
   launcherInput.cursorPosition = launcherInput.text.length
+  launcherFocusTimer.restart()
  }
  function closeLauncher(collapseToo) {
   r.launcherMode = false
@@ -1070,15 +1082,31 @@ Item {
         anchors.leftMargin: 10
         anchors.rightMargin: 10
         spacing: 10
-        Image {
-         visible: !!source
+        Item {
          Layout.preferredWidth: 24
          Layout.preferredHeight: 24
-         source: modelData.icon ? ("file:///" + modelData.icon.replace(/\\/g, "/")) : ""
-         sourceSize: Qt.size(64, 64)
-         fillMode: Image.PreserveAspectFit
-         smooth: true
-         mipmap: true
+         Image {
+          anchors.fill: parent
+          visible: !!(modelData.icon)
+          source: modelData.icon || ""
+          sourceSize: Qt.size(64, 64)
+          fillMode: Image.PreserveAspectFit
+          smooth: true
+          mipmap: true
+         }
+         Rectangle {
+          anchors.fill: parent
+          radius: 6
+          color: "#2e3346"
+          visible: !(modelData.icon)
+          Text {
+           anchors.centerIn: parent
+           text: (modelData.name || "?").slice(0, 1).toUpperCase()
+           color: "#d4d8e4"
+           font.pixelSize: 12
+           font.bold: true
+          }
+         }
         }
         Note {
          Layout.fillWidth: true
