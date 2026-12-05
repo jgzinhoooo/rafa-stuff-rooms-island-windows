@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.4
+- **Correção definitiva de sobreposição (`HWND_TOPMOST`)**: verificação a cada `250 ms` de troca de janela em primeiro plano e janelas sobrepostas na ordem Z (`GW_HWNDPREV` + filtro `DWMWA_CLOAKED`), com repromoção forçada (`HWND_NOTOPMOST` -> `HWND_TOPMOST`) e gancho em `heightChanged` para a Island nunca ficar atrás de outros apps.
+
 ## v2.0.3
 - **Novo painel expandido do Modo Gaming**: ao expandir a Island em jogo (ou na prévia), exibe card completo com nome do jogo, tempo de sessão, badge FPS/Hz, barras animadas de **CPU** (com GHz), **GPU** e **RAM** (com GB usados/total) e atalhos rápidos (`Silenciar` e `Ajustes`), além de visual aprimorado na pílula compacta.
 - **Tooltips estilizados (`IslandTip`)**: substituídas as caixas padrão do sistema ("Continuar", "Pausar", botões e apps) por balões escuros arredondados combinando com as cores da Island.

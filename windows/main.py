@@ -554,6 +554,18 @@ def main():
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
     launcher_focus_active = False
+    last_fg_hwnd = 0
+    _dwmapi = ctypes.WinDLL("dwmapi") if os.name == "nt" else None
+    _skip_z_classes = {
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow",
+        "EdgeUiInputTopWndClass",
+        "TopLevelWindowForOverflowXamlIsland",
+        "Xaml_WindowedPopupClass",
+    }
 
     def _reposition():
         screen = app.primaryScreen()
@@ -569,26 +581,68 @@ def main():
         if view.x() != x or view.y() != rect.y():
             view.setPosition(x, rect.y())
 
-    def ensure_topmost():
+    def ensure_topmost(force=False):
+        nonlocal last_fg_hwnd
         if os.name != "nt" or "--smoke" in sys.argv:
             return
         try:
+            from ctypes import wintypes
             if not view.isVisible():
                 view.show()
+                force = True
             _reposition()
             hwnd = int(view.winId())
             if not hwnd:
                 return
             user32 = ctypes.windll.user32
             ex_style = user32.GetWindowLongW(hwnd, -20)
+            was_topmost = bool(ex_style & 0x00000008)
             target_bits = 0x00000008 if launcher_focus_active else 0x08000008
             if launcher_focus_active:
-                if (ex_style & 0x08000000) or not (ex_style & 0x00000008):
+                if (ex_style & 0x08000000) or not was_topmost:
                     user32.SetWindowLongW(hwnd, -20, (ex_style & ~0x08000000) | 0x00000008)
             elif (ex_style & target_bits) != target_bits:
                 user32.SetWindowLongW(hwnd, -20, ex_style | target_bits)
-            flags = 0x0001 | 0x0002 | (0 if launcher_focus_active else 0x0010)
-            user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)
+
+            fg = user32.GetForegroundWindow()
+            fg_changed = bool(fg and fg != last_fg_hwnd and fg != hwnd)
+            if fg:
+                last_fg_hwnd = fg
+
+            covered = False
+            our_rect = wintypes.RECT()
+            if user32.GetWindowRect(hwnd, ctypes.byref(our_rect)):
+                my_pid = os.getpid()
+                prev = user32.GetWindow(hwnd, 3)  # GW_HWNDPREV
+                steps = 0
+                r = wintypes.RECT()
+                pid_val = wintypes.DWORD()
+                cloaked = wintypes.DWORD()
+                cls_buf = ctypes.create_unicode_buffer(48)
+                while prev and steps < 15:
+                    steps += 1
+                    if user32.IsWindowVisible(prev):
+                        user32.GetWindowThreadProcessId(prev, ctypes.byref(pid_val))
+                        if pid_val.value and pid_val.value != my_pid:
+                            is_cloaked = False
+                            if _dwmapi is not None:
+                                if _dwmapi.DwmGetWindowAttribute(prev, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked)) == 0:
+                                    is_cloaked = cloaked.value != 0
+                            if not is_cloaked and user32.GetWindowRect(prev, ctypes.byref(r)):
+                                if (r.right > our_rect.left and r.left < our_rect.right
+                                        and r.bottom > our_rect.top and r.top < our_rect.bottom):
+                                    user32.GetClassNameW(prev, cls_buf, 48)
+                                    if cls_buf.value not in _skip_z_classes:
+                                        covered = True
+                                        break
+                    prev = user32.GetWindow(prev, 3)
+
+            flags = 0x0001 | 0x0002 | 0x0400 | (0 if launcher_focus_active else 0x0010)
+            if covered or not was_topmost:
+                user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
+            elif force or fg_changed:
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)
         except Exception:
             pass
 
@@ -628,10 +682,10 @@ def main():
     if "--smoke" not in sys.argv:
         install_devtools_cmd()
         view.show()
-        ensure_topmost()
+        ensure_topmost(True)
         topmost_timer = QTimer()
         topmost_timer.timeout.connect(ensure_topmost)
-        topmost_timer.start(1500)
+        topmost_timer.start(250)
 
         prev_keys = set()
         watch_vks = list(range(0x41, 0x5B)) + list(range(0x30, 0x3A))
@@ -672,9 +726,10 @@ def main():
 
     def place(*args):
         _reposition()
-        ensure_topmost()
+        ensure_topmost(True)
 
     view.widthChanged.connect(place)
+    view.heightChanged.connect(place)
     app.primaryScreenChanged.connect(place)
     app.screenAdded.connect(place)
     place()
