@@ -33,9 +33,25 @@ jobs:
       - name: Compilar aplicativos
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onedir --windowed --name "Island" --icon windows/island.ico --paths windows --add-data "island;island" --add-data "windows/compat;windows/compat" --add-data "windows/DiscordRing.qml;windows" --add-data "version.json;." --hidden-import winsdk.windows.media --hidden-import winsdk.windows.media.control --hidden-import winsdk.windows.storage.streams --hidden-import PySide6.QtQuickControls2 windows/main.py
-          pyinstaller --noconfirm --clean --onefile --windowed --name "Island Installer" --icon windows/island.ico --add-data "windows/island.ico;windows" windows/installer.py
-          pyinstaller --noconfirm --clean --onedir --windowed --name "Island Config" --icon windows/island.ico --paths windows --add-data "windows/island.ico;windows" --add-data "version.json;." --add-data "CHANGELOG.md;." windows/config_app.py
+          python windows/version_info.py build/version_info
+          pyinstaller --noconfirm --clean --onedir --windowed --name "Island" --icon windows/island.ico --version-file build/version_info/island.txt --paths windows --add-data "island;island" --add-data "windows/compat;windows/compat" --add-data "windows/DiscordRing.qml;windows" --add-data "version.json;." --hidden-import winsdk.windows.media --hidden-import winsdk.windows.media.control --hidden-import winsdk.windows.storage.streams --hidden-import PySide6.QtQuickControls2 windows/main.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name "Island Installer" --icon windows/island.ico --version-file build/version_info/installer.txt --add-data "windows/island.ico;windows" --add-data "LICENSE;." windows/installer.py
+          pyinstaller --noconfirm --clean --onedir --windowed --name "Island Config" --icon windows/island.ico --version-file build/version_info/config.txt --paths windows --add-data "windows/island.ico;windows" --add-data "version.json;." --add-data "CHANGELOG.md;." windows/config_app.py
+
+      - name: Assinar executáveis (quando certificado configurado)
+        if: ${{ secrets.WINDOWS_CERT_PFX != '' }}
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $pfxPath = "$env:RUNNER_TEMP\island-signing.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
+          $signTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter signtool.exe -Recurse | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1 -ExpandProperty FullName
+          if ($signTool) {
+            & $signTool sign /f $pfxPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "dist/Island/Island.exe" "dist/Island Installer.exe" "dist/Island Config/Island Config.exe"
+          }
+          Remove-Item -Force $pfxPath -ErrorAction SilentlyContinue
 
       - name: Montar pacote
         shell: pwsh
@@ -49,6 +65,8 @@ jobs:
           Copy-Item "Island-Config.cmd" package/
           Copy-Item "Iniciar-Windows.cmd" package/
           Copy-Item "version.json" package/
+          Copy-Item "LICENSE" package/
+          Copy-Item "THIRD_PARTY_NOTICES.md" package/
           Compress-Archive -Path package/* -DestinationPath "Island-Windows.zip"
 
       - name: Publicar artefatos

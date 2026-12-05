@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.5
+- **Metadados oficiais PE (`version_info.py`)**: `Island.exe`, `Island Installer.exe` e `Island Config.exe` agora incluem fabricante, produto, descrição, versão e copyright oficial (`Island Proprietary License`).
+- **Licença no Instalador**: `LICENSE` embutida no `Island Installer.exe` e no pacote instalado, com botão **"Ver Licença"** e aviso de copyright.
+- **CI preparado para assinatura digital Authenticode**: `.github/workflows/build-windows.yml` pronto para assinar os binários com `signtool.exe` assim que um certificado PFX (`WINDOWS_CERT_PFX`) for configurado nos secrets.
+
 ## v2.0.4
 - **Correção definitiva de sobreposição (`HWND_TOPMOST`)**: verificação a cada `250 ms` de troca de janela em primeiro plano e janelas sobrepostas na ordem Z (`GW_HWNDPREV` + filtro `DWMWA_CLOAKED`), com repromoção forçada (`HWND_NOTOPMOST` -> `HWND_TOPMOST`) e gancho em `heightChanged` para a Island nunca ficar atrás de outros apps.
 

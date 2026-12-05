@@ -185,6 +185,62 @@ def install():
     threading.Thread(target=worker, daemon=True).start()
 
 
+def _read_license_text():
+    candidates = [
+        Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "LICENSE",
+        Path(__file__).resolve().parent.parent / "LICENSE",
+        INSTALL_DIR / "LICENSE",
+    ]
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            pass
+    return (
+        "ISLAND PROPRIETARY LICENSE\n"
+        "Copyright (c) 2026 jgzinhoooo / Joás Rafael Ferreira da Silva\n"
+        "All rights reserved.\n\n"
+        "Official unmodified binaries may be downloaded and run for personal, non-commercial use."
+    )
+
+
+def open_license():
+    win = tk.Toplevel(app)
+    win.title("Licença — Island")
+    if _ico.is_file():
+        try:
+            win.iconbitmap(str(_ico))
+        except tk.TclError:
+            pass
+    win.geometry("560x400")
+    win.configure(bg="#11131a")
+    win.transient(app)
+    box = tk.Text(
+        win,
+        wrap="word",
+        bg="#181b24",
+        fg="#d9dee8",
+        relief="flat",
+        padx=12,
+        pady=10,
+        font=("Consolas", 9),
+    )
+    box.pack(fill="both", expand=True, padx=14, pady=(14, 10))
+    box.insert("1.0", _read_license_text())
+    box.config(state="disabled")
+    tk.Button(
+        win,
+        text="Fechar",
+        command=win.destroy,
+        bg="#20242e",
+        fg="#e9edf2",
+        relief="flat",
+        padx=18,
+        pady=6,
+    ).pack(pady=(0, 12))
+
+
 app = tk.Tk()
 app.title("Island Installer")
 _ico = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / (
@@ -195,7 +251,7 @@ if _ico.is_file():
         app.iconbitmap(str(_ico))
     except tk.TclError:
         pass
-app.geometry("520x340")
+app.geometry("520x380")
 app.resizable(False, False)
 app.configure(bg="#11131a")
 tk.Label(
@@ -204,7 +260,7 @@ tk.Label(
     fg="#8ff0bb",
     bg="#11131a",
     font=("Segoe UI", 25, "bold"),
-).pack(pady=(42, 8))
+).pack(pady=(38, 8))
 tk.Label(
     app,
     text="Baixa a versão mais recente diretamente do GitHub.",
@@ -219,7 +275,7 @@ status_label = tk.Label(
     bg="#11131a",
     font=("Segoe UI", 9),
 )
-status_label.pack(pady=(6, 30))
+status_label.pack(pady=(6, 26))
 install_button = tk.Button(
     app,
     text="Instalar / atualizar",
@@ -232,8 +288,20 @@ install_button = tk.Button(
     pady=12,
 )
 install_button.pack()
+actions_row = tk.Frame(app, bg="#11131a")
+actions_row.pack(pady=12)
 tk.Button(
-    app,
+    actions_row,
+    text="Ver Licença",
+    command=open_license,
+    bg="#20242e",
+    fg="#d9dee8",
+    relief="flat",
+    padx=16,
+    pady=9,
+).pack(side="left", padx=6)
+tk.Button(
+    actions_row,
     text="Fechar",
     command=app.destroy,
     bg="#20242e",
@@ -241,6 +309,13 @@ tk.Button(
     relief="flat",
     padx=20,
     pady=9,
-).pack(pady=12)
+).pack(side="left", padx=6)
+tk.Label(
+    app,
+    text="Island Proprietary License • © 2026 jgzinhoooo / Joás Rafael Ferreira da Silva",
+    fg="#747c90",
+    bg="#11131a",
+    font=("Segoe UI", 8),
+).pack(side="bottom", pady=(0, 12))
 app.after(200, install)
 app.mainloop()
