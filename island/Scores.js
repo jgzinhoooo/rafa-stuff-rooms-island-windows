@@ -36,12 +36,62 @@ const featuredCups = {
     "8306":"Copa do Brasil", "776":"Europa League", "5454":"Sul-Americana",
     "606":"Copa do Mundo", "781":"Eurocopa", "780":"Copa América", "3918":"Copa da Inglaterra"
 }
-function select(events, state="in") {
+const TEAM_ALIASES = {
+    "barca": "barcelona",
+    "psg": "paris saint-germain",
+    "mengao": "flamengo",
+    "fla": "flamengo",
+    "verdao": "palmeiras",
+    "timao": "corinthians",
+    "tricolor": "sao paulo",
+    "spfc": "sao paulo",
+    "galo": "atletico-mg",
+    "atletico mg": "atletico-mg",
+    "real": "real madrid",
+    "city": "manchester city",
+    "united": "manchester united",
+    "inter": "internazionale",
+    "brasil": "brazil",
+    "espanha": "spain",
+    "inglaterra": "england",
+    "franca": "france",
+    "alemanha": "germany",
+    "portugal": "portugal",
+    "argentina": "argentina"
+}
+function foldTeam(value) {
+    return String(value || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9\s-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+}
+function matchesTeamQuery(teamObj, query) {
+    const rawQ = foldTeam(query)
+    if (!rawQ) return false
+    const q = TEAM_ALIASES[rawQ] || rawQ
+    const candidates = [
+        teamObj?.displayName,
+        teamObj?.shortDisplayName,
+        teamObj?.name,
+        teamObj?.abbreviation
+    ]
+    for (const c of candidates) {
+        const fc = foldTeam(c)
+        if (!fc) continue
+        if (fc === q || fc.indexOf(q) >= 0 || (q.length >= 4 && q.indexOf(fc) >= 0)) return true
+    }
+    return false
+}
+function select(events, state="in", pinnedTeam="") {
     const matches = []
     for (const e of events) {
         const c = e.competitions[0], status = c.status || e.status
         if (status.type.state !== state) continue
         const teams = c.competitors
+        const isPinned = !!pinnedTeam && teams.some(t => matchesTeamQuery(t.team, pinnedTeam))
         const followed = ["401882796","401879226"].includes(String(e.id)) || teams.some(t => ["83","819"].includes(String(t.team.id)) || ["Barcelona","FC Barcelona","Flamengo","Brazil","Spain","England"].includes(t.team.displayName))
         const leagueId=e.uid.split("~l:")[1]?.split("~")[0]
         const cup=featuredCups[leagueId] || ""
@@ -49,10 +99,10 @@ function select(events, state="in") {
         const knockout=!!stage
         const featuredRound=(stage==="FINAL" && !!cup) || (knockout && ["775","783"].includes(leagueId))
         const saturdayLeague=["700","740"].includes(leagueId) && new Date(e.date).getDay()===6
-        if (!followed && !featuredRound && !saturdayLeague) continue
+        if (!isPinned && !followed && !featuredRound && !saturdayLeague) continue
         const side = t => ({id:t.team.id,name:t.team.shortDisplayName || t.team.displayName, logo:t.team.logo||"", goals:String(t.score ?? "0"), pen:t.shootoutScore})
         const h = teams.find(t=>t.homeAway==="home"), a=teams.find(t=>t.homeAway==="away")
-        if(h&&a) matches.push({id:e.id,home:side(h),away:side(a),saturdayLeague:saturdayLeague,stage:stage, nextStage:nextRound(stage), leg:c.leg?.value===1?"Ida":c.leg?.value===2?"Volta":"", qualified:knockout && state==="post"?qualifier(c):"",leagueId:e.uid.split("~l:")[1]?.split("~")[0],year:e.season?.year,date:e.date,period:status.period,clockState:status.type.name,clockSeconds:status.clock,clock:status.type.shortDetail || status.displayClock,cup:cup, table:!knockout && !/friendly|amistoso/i.test((e.season||{}).slug||"")})
+        if(h&&a) matches.push({id:e.id,pinned:isPinned,home:side(h),away:side(a),saturdayLeague:saturdayLeague,stage:stage, nextStage:nextRound(stage), leg:c.leg?.value===1?"Ida":c.leg?.value===2?"Volta":"", qualified:knockout && state==="post"?qualifier(c):"",leagueId:e.uid.split("~l:")[1]?.split("~")[0],year:e.season?.year,date:e.date,period:status.period,clockState:status.type.name,clockSeconds:status.clock,clock:status.type.shortDetail || status.displayClock,cup:cup, table:!knockout && !/friendly|amistoso/i.test((e.season||{}).slug||"")})
     }
     return matches
 }
@@ -98,6 +148,11 @@ function clockLabel(game, timestamp) {
 }
 
 function liveSelection(candidates, lockedId) {
+    const pinned=candidates.filter(m=>m.pinned)
+    if (pinned.length) {
+        pinned.sort((a,b)=>Date.parse(a.date)-Date.parse(b.date) || String(a.id).localeCompare(String(b.id)))
+        return [pinned[0]]
+    }
     const finals=candidates.filter(m=>m.cup && m.stage==="FINAL")
     const knockout=candidates.filter(m=>m.cup && m.stage)
     const tournaments=candidates.filter(m=>m.cup)

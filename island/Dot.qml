@@ -52,6 +52,7 @@ Item {
  property real gamingMetricOpacity:1
  property var cfg: (typeof islandConfig==="object" && islandConfig) ? islandConfig : ({})
  readonly property string focusMode: (cfg?.appearance?.focus_mode) ? String(cfg.appearance.focus_mode) : "multimidia"
+ readonly property string pinnedTeam: (cfg?.pinned_team) ? String(cfg.pinned_team).trim() : ""
  readonly property bool dotOnly: focusMode === "dot"
  readonly property var gamingData: gamingPreview ? ({active:true, game:"Roblox", cpu:38, gpu:64, ram:57, fps:144, hz:144, ram_used:9.1, ram_total:16, cpu_ghz:4.2, session_sec:1485}) : (r.s.gaming || ({active:false}))
  readonly property bool gamingActive: !!(gamingData && gamingData.active)
@@ -239,7 +240,7 @@ Item {
  readonly property bool celebrating: !!spotlight?.final && (!!spotlight.qualified || (!!spotlight.table && Number(spotlight.home.goals)!==Number(spotlight.away.goals)))
  readonly property bool drawn: !!spotlight?.final && !!spotlight.table && !celebrating && spotlight.home.pen == null && spotlight.away.pen == null
  property bool tableStage:false
- readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && (open || focusMode === "futebol" || (focusMode === "jogos" && !r.gamingActive)) ? matches[matchIndex % matches.length] : null)
+ readonly property var match: (spotlight?.thermal||spotlight?.weather)?null:spotlight || (matches.length && (open || focusMode === "futebol" || (focusMode === "jogos" && !r.gamingActive) || !!r.pinnedTeam) ? matches[matchIndex % matches.length] : null)
  property bool betweenCards:false
  Timer { id:handoff; interval:200; onTriggered:r.betweenCards=false }
  function nextMoment(){
@@ -350,9 +351,12 @@ Item {
     }
     req.send()
  }
+ property bool announcePinnedSearch:false
+ property bool pendingScoreReload:false
  function reloadScores(){
-    if(fetching)return
+    if(fetching){pendingScoreReload=true;return}
     fetching=true
+    pendingScoreReload=false
     const req=new XMLHttpRequest()
     req.open("GET","https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard?limit=1000")
     req.onreadystatechange=function(){
@@ -360,10 +364,11 @@ Item {
         fetching=false
         try {
             const events=JSON.parse(req.responseText).events
-            const candidates=Scores.select(events)
+            const pinned=r.pinnedTeam
+            const candidates=Scores.select(events,"in",pinned)
             const timestamp=Date.now()
             const saved=JSON.parse(history.snapshot)
-            const results=Scores.liveSelection(candidates,saved.lockedId || saved.liveFinalId)
+            const results=Scores.liveSelection(candidates,pinned ? "" : (saved.lockedId || saved.liveFinalId))
             const scheduled=Scores.select(events,"pre").filter(m=>m.stage==="FINAL" && m.cup &&
                 Date.parse(m.date)<=timestamp+2*3600000 &&
                 !/postpon|cancel|suspend|abandon/i.test(m.clockState)).sort((a,b)=>Date.parse(a.date)-Date.parse(b.date))
@@ -409,9 +414,32 @@ Item {
             for(const m of results.concat(finals,scheduled))badges.push(m.home.logo,m.away.logo)
             if(badges.length)warmTeams(badges)
             matches=results
+            if(r.announcePinnedSearch){
+                r.announcePinnedSearch=false
+                if(pinned){
+                    const pLive=results.find(m=>m.pinned)
+                    if(pLive)r.toast("Placar: "+pLive.home.name+" "+pLive.home.goals+" × "+pLive.away.goals+" "+pLive.away.name)
+                    else {
+                        const pPre=Scores.select(events,"pre",pinned).filter(m=>m.pinned)
+                        const pPost=Scores.select(events,"post",pinned).filter(m=>m.pinned)
+                        if(pPre.length){
+                            const dt=new Date(Date.parse(pPre[0].date))
+                            const hm=String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0")
+                            r.toast("Sem jogo ao vivo · Próx: "+pPre[0].home.name+" × "+pPre[0].away.name+" ("+hm+")")
+                        } else if(pPost.length){
+                            r.toast("Último de "+pinned+": "+pPost[0].home.name+" "+pPost[0].home.goals+" × "+pPost[0].away.goals+" "+pPost[0].away.name)
+                        } else {
+                            r.toast("Nenhum jogo de "+pinned+" encontrado hoje")
+                        }
+                    }
+                } else {
+                    r.toast("Placar em modo automático")
+                }
+            }
             pollSubstitutions()
             if(!spotlight&&queue.length)nextMoment()
         } catch(e){}
+        if(pendingScoreReload)reloadScores()
     }
     req.send()
  }
@@ -609,7 +637,9 @@ Item {
     r.toast("Copiado: " + item.copyText)
     return
    }
-   if (item.url) islandBridge.openUrl(item.url)
+   if (item.scoreboardTeam !== undefined) {
+    islandBridge.setScoreboardTeam(item.scoreboardTeam)
+   } else if (item.url) islandBridge.openUrl(item.url)
    else if (item.actCmd) islandBridge.act(item.actCmd, "")
   } else if (item.command) {
    islandBridge.openApp(item.command, item.arguments || "")
@@ -776,7 +806,13 @@ Item {
     r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
   }
   function onConfigChanged(c){
+   const prevPinned = r.pinnedTeam
    r.cfg=c||({})
+   const nextPinned = (c?.pinned_team) ? String(c.pinned_team).trim() : ""
+   if(nextPinned !== prevPinned){
+    r.announcePinnedSearch = true
+    r.reloadScores()
+   }
   }
   function onUpdateAvailable(ver){
    r.availableUpdate=String(ver||"")

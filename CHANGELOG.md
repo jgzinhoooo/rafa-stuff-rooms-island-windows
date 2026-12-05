@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.6
+- **Sistema de comandos CMD (`scoreboard` e `island`)**: novos comandos instalados em `WindowsApps` (`scoreboard barcelona`, `scoreboard auto`, `island scoreboard ...`, `island focus ...`, `island devtools`, `island config`, `island logs`, `island open`).
+- **Busca e priorização dinâmica de placar (`Scores.js` + `Dot.qml`)**: ao definir um time pelo CMD (`scoreboard barcelona`) ou pelo Lançador da Island, ele procura o jogo ao vivo desse time em toda a API da ESPN e o exibe no lugar do jogo atual (com aviso do próximo/último jogo caso não esteja ao vivo).
+
 ## v2.0.5
 - **Metadados oficiais PE (`version_info.py`)**: `Island.exe`, `Island Installer.exe` e `Island Config.exe` agora incluem fabricante, produto, descrição, versão e copyright oficial (`Island Proprietary License`).
 - **Licença no Instalador**: `LICENSE` embutida no `Island Installer.exe` e no pacote instalado, com botão **"Ver Licença"** e aviso de copyright.

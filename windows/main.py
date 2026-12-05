@@ -26,7 +26,7 @@ from config import (
     APP_DIR,
     CONFIG_PATH,
     get_installed_version,
-    install_devtools_cmd,
+    install_cli_cmds,
     is_startup_enabled,
     load_config,
     save_config,
@@ -59,6 +59,7 @@ class Bridge(QObject):
     unlocked = Signal()
     on_apply_update = None
     on_set_launcher_focus = None
+    on_set_pinned_team = None
 
     @Slot(str, str)
     def act(self, command, player):
@@ -121,6 +122,11 @@ class Bridge(QObject):
     def setLauncherFocus(self, enabled):
         if self.on_set_launcher_focus:
             self.on_set_launcher_focus(bool(enabled))
+
+    @Slot(str)
+    def setScoreboardTeam(self, team):
+        if self.on_set_pinned_team:
+            self.on_set_pinned_team(str(team or ""))
 
     @Slot(str)
     def copyText(self, text):
@@ -680,7 +686,7 @@ def main():
     bridge.on_set_launcher_focus = set_launcher_focus
 
     if "--smoke" not in sys.argv:
-        install_devtools_cmd()
+        install_cli_cmds()
         view.show()
         ensure_topmost(True)
         topmost_timer = QTimer()
@@ -878,9 +884,23 @@ def main():
         previews_menu.menuAction().setVisible(bool(settings.get("devtools", False)))
         place()
 
+    def set_pinned_team(team):
+        clean = str(team or "").strip()
+        if clean.lower() in ("auto", "reset", "off", "limpar", "clear"):
+            clean = ""
+        current = load_config()
+        current["pinned_team"] = clean
+        save_config(current)
+        settings.clear()
+        settings.update(current)
+        view.rootContext().setContextProperty("islandConfig", settings)
+        bridge.configChanged.emit(settings)
+
+    bridge.on_set_pinned_team = set_pinned_team
+
     config_timer = QTimer()
     config_timer.timeout.connect(reload_if_changed)
-    config_timer.start(2000)
+    config_timer.start(800)
 
     update_timer = QTimer()
     update_timer.timeout.connect(trigger_update_check)

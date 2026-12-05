@@ -18,6 +18,7 @@ DEFAULT_CONFIG = {
     "updates": {"auto_update": True, "force_update": False},
     "privacy": {"share_diagnostics": False},
     "gaming": {"enabled": True},
+    "pinned_team": "",
     "devtools": False
 }
 
@@ -125,15 +126,17 @@ def set_startup_enabled(enabled):
         return False
 
 
-def install_devtools_cmd():
+def install_cli_cmds():
     if os.name != "nt":
         return False
     apps_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Microsoft" / "WindowsApps"
     if not apps_dir.is_dir():
         return False
-    cmd_path = apps_dir / "devtools-island.cmd"
     cfg = str(CONFIG_PATH).replace("'", "''")
-    ps_inline = (
+    exe_path = str(INSTALL_DIR / "Island.exe").replace("'", "''")
+    cfg_exe_path = str(INSTALL_DIR / "Island Config.exe").replace("'", "''")
+
+    devtools_ps = (
         f"$p='{cfg}'; "
         "$d = if (Test-Path $p) { Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } else { [PSCustomObject]@{} }; "
         "$cur = [bool]($d.PSObject.Properties['devtools'] -and $d.devtools); "
@@ -145,9 +148,99 @@ def install_devtools_cmd():
         "if ($next) { Write-Host '[Island DevTools] ATIVADO! Menu Previas de futebol liberado na bandeja.' -ForegroundColor Green } "
         "else { Write-Host '[Island DevTools] DESATIVADO! Menu Previas de futebol ocultado.' -ForegroundColor Yellow }"
     )
-    content = f'@echo off\npowershell.exe -NoProfile -NonInteractive -Command "{ps_inline}"\n'
+
+    def _make_scoreboard_ps(arg_expr):
+        return (
+            f"$p='{cfg}'; "
+            f"$raw = ('{arg_expr}').Trim(); "
+            "$d = if (Test-Path $p) { Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } else { [PSCustomObject]@{} }; "
+            "if (-not $raw) { "
+            "$cur = if ($d.PSObject.Properties['pinned_team'] -and $d.pinned_team) { [string]$d.pinned_team } else { 'automatico' }; "
+            "Write-Host ('[Island Scoreboard] Time atual: ' + $cur) -ForegroundColor Cyan; "
+            "Write-Host 'Uso: scoreboard <time>  |  scoreboard auto' -ForegroundColor Gray; exit 0 }; "
+            "$low = $raw.ToLowerInvariant(); "
+            "$val = if ($low -in @('auto','reset','off','limpar','clear')) { '' } else { $raw }; "
+            "$d | Add-Member -NotePropertyName pinned_team -NotePropertyValue $val -Force; "
+            "New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
+            "[IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false)); "
+            "if ($val) { Write-Host ('[Island Scoreboard] Priorizando placar de: ' + $val) -ForegroundColor Green } "
+            "else { Write-Host '[Island Scoreboard] Modo automatico restaurado.' -ForegroundColor Yellow }"
+        )
+
+    scoreboard_ps_direct = _make_scoreboard_ps("%~1 %~2 %~3 %~4")
+    scoreboard_ps_sub = _make_scoreboard_ps("%~2 %~3 %~4 %~5")
+
+    focus_ps = (
+        f"$p='{cfg}'; "
+        "$mode = '%~2'.ToLower(); "
+        "if ($mode -notin @('multimidia','dot','futebol','jogos')) { "
+        "Write-Host 'Uso: island focus <multimidia|dot|futebol|jogos>' -ForegroundColor Yellow; exit 1 }; "
+        "$d = if (Test-Path $p) { Get-Content $p -Raw -Encoding UTF8 | ConvertFrom-Json } else { [PSCustomObject]@{} }; "
+        "if (-not $d.PSObject.Properties['appearance'] -or -not $d.appearance) { $d | Add-Member -NotePropertyName appearance -NotePropertyValue ([PSCustomObject]@{}) -Force }; "
+        "$d.appearance | Add-Member -NotePropertyName focus_mode -NotePropertyValue $mode -Force; "
+        "New-Item -ItemType Directory -Force -Path (Split-Path $p) | Out-Null; "
+        "[IO.File]::WriteAllText($p, ($d | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false)); "
+        "Write-Host ('[Island] Preferencia de exibicao alterada para: ' + $mode) -ForegroundColor Green"
+    )
+
+    island_cmd = (
+        "@echo off\n"
+        "setlocal\n"
+        'set "SUB=%~1"\n'
+        'if /i "%SUB%"=="scoreboard" (\n'
+        f'  powershell.exe -NoProfile -NonInteractive -Command "{scoreboard_ps_sub}"\n'
+        "  exit /b %errorlevel%\n"
+        ")\n"
+        'if /i "%SUB%"=="placar" (\n'
+        f'  powershell.exe -NoProfile -NonInteractive -Command "{scoreboard_ps_sub}"\n'
+        "  exit /b %errorlevel%\n"
+        ")\n"
+        'if /i "%SUB%"=="devtools" (\n'
+        f'  powershell.exe -NoProfile -NonInteractive -Command "{devtools_ps.replace("%~1", "%~2")}"\n'
+        "  exit /b %errorlevel%\n"
+        ")\n"
+        'if /i "%SUB%"=="focus" (\n'
+        f'  powershell.exe -NoProfile -NonInteractive -Command "{focus_ps}"\n'
+        "  exit /b %errorlevel%\n"
+        ")\n"
+        'if /i "%SUB%"=="config" (\n'
+        f'  if exist "{cfg_exe_path}" start "" "{cfg_exe_path}"\n'
+        "  exit /b 0\n"
+        ")\n"
+        'if /i "%SUB%"=="logs" (\n'
+        f'  if exist "{cfg_exe_path}" start "" "{cfg_exe_path}" --logs\n'
+        "  exit /b 0\n"
+        ")\n"
+        'if "%SUB%"=="" (\n'
+        "  echo [Island CLI] Comandos disponiveis:\n"
+        "  echo   scoreboard ^<time^|auto^>       Prioriza jogo de um time na ilha\n"
+        "  echo   island scoreboard ^<time^>     Atalho equivalente\n"
+        "  echo   island focus ^<modo^>          multimidia ^| dot ^| futebol ^| jogos\n"
+        "  echo   island devtools [on^|off]      Alterna menu de previas\n"
+        "  echo   island config / logs / open    Abre Config, Logs ou revela a Ilha\n"
+        "  exit /b 0\n"
+        ")\n"
+        'if /i "%SUB%"=="open" (\n'
+        f'  if exist "{exe_path}" start "" "{exe_path}"\n'
+        "  exit /b 0\n"
+        ")\n"
+        f'powershell.exe -NoProfile -NonInteractive -Command "{scoreboard_ps_direct}"\n'
+    )
+
     try:
-        cmd_path.write_text(content, encoding="utf-8")
+        (apps_dir / "devtools-island.cmd").write_text(
+            f'@echo off\npowershell.exe -NoProfile -NonInteractive -Command "{devtools_ps}"\n',
+            encoding="utf-8",
+        )
+        (apps_dir / "scoreboard.cmd").write_text(
+            f'@echo off\npowershell.exe -NoProfile -NonInteractive -Command "{scoreboard_ps_direct}"\n',
+            encoding="utf-8",
+        )
+        (apps_dir / "island.cmd").write_text(island_cmd, encoding="utf-8")
         return True
     except OSError:
         return False
+
+
+def install_devtools_cmd():
+    return install_cli_cmds()

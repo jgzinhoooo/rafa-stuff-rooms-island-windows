@@ -278,6 +278,32 @@ function buildSmartActions(rawQuery, appsCount, filesCount) {
     const actions = [];
     let prioritize = false;
 
+    // 0. Scoreboard team command ("scoreboard barcelona", "placar flamengo", "scoreboard auto")
+    if (/^(scoreboard|placar)\b/.test(q)) {
+        const team = raw.replace(/^(scoreboard|placar)\s*/i, "").trim();
+        const tNorm = normalize(team);
+        if (!tNorm || ["auto", "reset", "off", "limpar", "clear"].indexOf(tNorm) >= 0) {
+            actions.push({
+                name: "Placar automático (todos os times seguidos)",
+                subtitle: "Limpar time fixado e voltar à seleção padrão",
+                kind: "action",
+                iconText: "⚽",
+                badge: "PLACAR",
+                scoreboardTeam: ""
+            });
+        } else {
+            actions.push({
+                name: "Buscar placar ao vivo: " + team,
+                subtitle: "Mostra o jogo de " + team + " no lugar dos outros",
+                kind: "action",
+                iconText: "⚽",
+                badge: "PLACAR",
+                scoreboardTeam: team
+            });
+        }
+        return { actions: actions, prioritize: true };
+    }
+
     // 1. Live math evaluation
     const calcResult = tryEvalMath(raw);
     if (calcResult !== null) {
