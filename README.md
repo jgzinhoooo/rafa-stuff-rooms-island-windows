@@ -27,18 +27,22 @@ O `windows/updater.py` verifica novas releases em `jgzinhoooo/rafa-stuff-rooms-i
 
 O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em alta resolução, indicador de bateria fraca e integração com sessões de mídia do Windows para título, artista, pausa e troca de faixa. A disponibilidade dos dados depende do player.
 
-## Verificação
+## Island no Android por USB
 
-### Modo celular por USB
+O app Android é compatível com Android 10 ou superior e requer o **Island 2.0.8** ou outra versão do Windows compatível com o protocolo 1. O app mantém a tela ligada enquanto o painel está aberto.
 
 1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) no PC e habilite a depuração USB no celular.
-2. Conecte o cabo, autorize este computador no Android e execute `adb reverse tcp:8765 tcp:8765` no PC.
-3. Clique com o botão direito no ícone do Island na bandeja do Windows e ative **Modo celular (USB)**.
-4. Abra `http://127.0.0.1:8765` no navegador do celular. O painel acompanha os placares configurados no Island e exibe os dados enviados pelo PC.
+2. Baixe o `Island-Android.apk` na [release 2.0.8](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/tag/v2.0.8). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android.apk`.
+3. Execute `adb reverse tcp:8765 tcp:8765` no PC. Clique com o botão direito no ícone do Island na bandeja do Windows e ative **Modo celular (USB)**.
+4. Abra o app **Island** no celular. O painel acompanha os placares configurados no PC e exibe música, bateria, alertas e métricas de jogos.
 
-Se reconectar o cabo, execute o comando ADB novamente. Para trazer a ilha de volta ao desktop, desative **Modo celular (USB)** na bandeja. Depois de atualizar o Island, recarregue o painel no celular.
+Se reconectar o cabo, execute o comando `adb reverse` novamente. Para voltar a mostrar a ilha no desktop, desative **Modo celular (USB)** na bandeja. O painel pelo navegador também está disponível em `http://127.0.0.1:8765` no Android.
+
+## Verificação
 
 O fluxo em `.github/workflows/windows.yml` instala as dependências no Windows e executa o smoke test da interface (`--smoke`).
+
+Para compilar o Android no Windows, use um JDK, o Android SDK Platform 35 e o Build Tools 35.0.0. Execute `tools/build-android.ps1 -AndroidJar <caminho-android.jar> -BuildTools <pasta-build-tools>`. O script grava o APK assinado em `android/dist` e mantém a chave local em `%LOCALAPPDATA%\IslandAndroid\signing`, para que atualizações possam ser assinadas pela mesma chave.
 
 ## Notas do Projeto / Roadmap
 
