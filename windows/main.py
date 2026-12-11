@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import ctypes
+from ctypes import wintypes
 import difflib
 import gc
 import hashlib
@@ -50,6 +51,34 @@ if getattr(sys, "frozen", False):
 else:
     HERE = Path(__file__).resolve().parent
     RESOURCE_ROOT = HERE.parent
+
+
+class _LastInputInfo(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("tick", wintypes.DWORD)]
+
+
+def _idle_from_ticks(now_ms, input_ms):
+    elapsed_ms = (now_ms - input_ms) & 0xFFFFFFFF
+    # A future injected event looks like a nearly full cycle after DWORD wrap.
+    return elapsed_ms / 1000 if elapsed_ms < 0x80000000 else None
+
+
+def _windows_idle_seconds():
+    if os.name != "nt":
+        return None
+    try:
+        last_input = ctypes.windll.user32.GetLastInputInfo
+        last_input.argtypes = (ctypes.POINTER(_LastInputInfo),)
+        last_input.restype = wintypes.BOOL
+        ticks = ctypes.windll.kernel32.GetTickCount64
+        ticks.argtypes = ()
+        ticks.restype = ctypes.c_uint64
+        info = _LastInputInfo(ctypes.sizeof(_LastInputInfo), 0)
+        if last_input(ctypes.byref(info)):
+            return _idle_from_ticks(ticks(), info.tick)
+    except (AttributeError, OSError):
+        pass
+    return None
 
 
 class Bridge(QObject):
@@ -891,7 +920,10 @@ def main():
     def sync_phone():
         nonlocal desktop_hidden
         if phone is not None:
-            phone.snapshot = view.rootObject().property("phoneSnapshot").encode("utf-8")
+            root = view.rootObject()
+            idle_seconds = _windows_idle_seconds()
+            root.setProperty("phoneIdleSeconds", idle_seconds if idle_seconds is not None else -1.0)
+            phone.snapshot = root.property("phoneSnapshot").encode("utf-8")
             phone.artwork = bridge.phone_artwork
         hide = force_phone_mode or (phone is not None and phone.android_connected())
         if hide == desktop_hidden:

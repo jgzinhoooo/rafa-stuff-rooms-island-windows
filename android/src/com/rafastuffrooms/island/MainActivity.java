@@ -10,21 +10,15 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ColorFilter;
 import android.graphics.Paint;
-import android.graphics.Path;
-import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -37,8 +31,8 @@ import android.text.TextUtils;
 import android.util.LruCache;
 import android.view.DisplayCutout;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
-import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
@@ -69,6 +63,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -77,22 +72,18 @@ import java.util.function.DoubleConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import com.rafastuffrooms.island.NavigationDrawer.Destination;
+
 public final class MainActivity extends Activity {
-    private enum Destination {
-        AUTOMATIC("Automático"), MUSIC("Música"), GAMING("Gaming"), SHORTCUTS("Atalhos"),
-        PC_CONTROLS("Controles do PC"), ASSISTANT("Assistente"), VOICE("Voz");
-
-        final String label;
-
-        Destination(String label) { this.label = label; }
-    }
-
     private static final int PROTOCOL = 1;
     private static final int VOICE_PERMISSION = 36;
     private static final String SELECTED_GAME_KEY = "selectedGame";
     private static final String GAME_VIEW_KEY = "selectedGameGaming";
     private static final String SHORTCUTS_OPEN_KEY = "shortcutsOpen";
     private static final String PC_CONTROLS_OPEN_KEY = "pcControlsOpen";
+    private static final String DRAWER_PREVIEW_KEY = "drawerPreview";
+    private static final String INTRO_TRACK_KEY = "introTrack";
+    private static final String INTRO_PENDING_KEY = "introPending";
     private static final String ORIGIN = "http://127.0.0.1:8765";
     private static final String API = "/api/v" + PROTOCOL;
     private static final int SURFACE = 0xDF101229;
@@ -100,9 +91,9 @@ public final class MainActivity extends Activity {
     private static final int TEXT = 0xFFF9F8FF;
     private static final int MUTED = 0xFFC5C3DA;
     private static final int ACCENT = 0xFFC3ADFF;
-    private static final int CYAN_SHORTCUTS = 0xFF8EDCFF;
     private static final int OFFLINE = 0xFFE4BCD9;
     private static final long ROTATION_MS = 12_000;
+    private static final double IDLE_SECONDS = 60;
     private static final long MEDIA_GAP_GRACE_MS = 2200;
     private static final long ASSISTANT_SETTINGS_REFRESH_MS = 2500;
     private static final long GAMING_CONTROLS_REFRESH_MS = 5000;
@@ -148,15 +139,25 @@ public final class MainActivity extends Activity {
     private TextView compactDate;
     private TextView connection;
     private TextView voiceIndicator;
-    private TextView battery;
     private Icon wifi;
-    private Icon bolt;
-    private BatteryFill batteryFill;
+    private NeonBatteryCapsule battery;
+    private NeonBatteryCapsule drawerBattery;
+    private int batteryPercent = -1;
+    private boolean charging;
     private ConnectivityManager connectivity;
     private ScrollView scroll;
     private FrameLayout screens;
     private LinearLayout dashboard;
     private LinearLayout stage;
+    private FrameLayout activityRoot;
+    private LinearLayout shell;
+    private NavigationDrawer navigationDrawer;
+    private Destination drawerPreview;
+    private View drawerContent;
+    private boolean mediaTouchActive;
+    private long mediaHoldUntil;
+    private String introTrack = "";
+    private boolean introPending;
     private JSONObject latestPcState;
     private JSONObject observedMusic;
     private long lastMediaSnapshotAt;
@@ -236,6 +237,8 @@ public final class MainActivity extends Activity {
             selectedGameGaming = saved.getBoolean(GAME_VIEW_KEY);
             shortcutsOpen = saved.getBoolean(SHORTCUTS_OPEN_KEY);
             pcControlsOpen = saved.getBoolean(PC_CONTROLS_OPEN_KEY);
+            introTrack = saved.getString(INTRO_TRACK_KEY, "");
+            introPending = saved.getBoolean(INTRO_PENDING_KEY);
         }
         createDashboard();
         voice = new IslandVoice(this, new IslandVoice.Callback() {
@@ -246,6 +249,10 @@ public final class MainActivity extends Activity {
         showStatus("Conectando por USB", MUTED);
         showDashboard();
         if (assistantSession.open) openAssistant();
+        if (saved != null) {
+            String preview = saved.getString(DRAWER_PREVIEW_KEY);
+            if (preview != null) openDrawer(Destination.valueOf(preview));
+        }
     }
 
     @Override protected void onStart() {
@@ -272,6 +279,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         resumed = false;
+        mediaTouchActive = false;
         syncVoice();
         super.onPause();
     }
@@ -324,12 +332,34 @@ public final class MainActivity extends Activity {
         }
         outState.putBoolean(SHORTCUTS_OPEN_KEY, shortcutsOpen);
         outState.putBoolean(PC_CONTROLS_OPEN_KEY, pcControlsOpen);
+        outState.putString(INTRO_TRACK_KEY, introTrack);
+        outState.putBoolean(INTRO_PENDING_KEY, introPending);
+        if (navigationDrawer != null && drawerPreview != null) {
+            outState.putString(DRAWER_PREVIEW_KEY, drawerPreview.name());
+        }
     }
 
     @Override public void onBackPressed() {
-        if (assistantPanel != null) closeAssistant();
+        if (navigationDrawer != null) closeDrawer();
+        else if (assistantVisible()) closeAssistant();
         else if (shortcutsOpen || selectedGame != null) navigateTo(Destination.AUTOMATIC);
         else super.onBackPressed();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            Rect visible = new Rect();
+            mediaTouchActive = musicPanel != null && musicPanel.isShown()
+                && musicPanel.getGlobalVisibleRect(visible)
+                && visible.contains(Math.round(event.getRawX()), Math.round(event.getRawY()));
+        }
+        boolean handled = super.dispatchTouchEvent(event);
+        if (mediaTouchActive && (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)) {
+            mediaTouchActive = false;
+            mediaHoldUntil = SystemClock.elapsedRealtime() + ROTATION_MS;
+        }
+        return handled;
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
@@ -384,12 +414,14 @@ public final class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         screens = new FrameLayout(this);
         screens.addView(root, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout shell = column();
+        shell = column();
         shell.setBackgroundColor(0xFF0B1026);
         shell.addView(screens, new LinearLayout.LayoutParams(-1, 0, 1));
         shell.addView(createFooter(side), new LinearLayout.LayoutParams(-1, -2));
-        setContentView(shell);
-        shell.requestApplyInsets();
+        activityRoot = new FrameLayout(this);
+        activityRoot.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(activityRoot);
+        activityRoot.requestApplyInsets();
     }
 
     private LinearLayout createFooter(int side) {
@@ -416,100 +448,102 @@ public final class MainActivity extends Activity {
         status.addView(voiceIndicator);
         footer.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView menu = label("Menu", 14, TEXT, true);
+        TextView menu = label(">", 22, TEXT, true);
         GradientDrawable surface = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xE04C346F, 0xE027397B});
         surface.setCornerRadius(dp(14));
         surface.setStroke(dp(1), 0xA0928CE1);
         menu.setBackground(surface);
-        menu.setPadding(dp(25), 0, dp(25), 0);
+        menu.setContentDescription("Abrir menu");
         menu.setGravity(Gravity.CENTER);
         menu.setFocusable(true);
-        menu.setOnClickListener(view -> showMenu());
-        LinearLayout.LayoutParams menuSize = new LinearLayout.LayoutParams(-2, dp(44));
+        menu.setOnClickListener(view -> openDrawer(currentDestination()));
+        LinearLayout.LayoutParams menuSize = new LinearLayout.LayoutParams(dp(44), dp(44));
         menuSize.setMarginStart(dp(8));
         footer.addView(menu, menuSize);
         return footer;
     }
 
-    private void showMenu() {
+    private void openDrawer(Destination preview) {
+        if (navigationDrawer != null) return;
         View focused = getCurrentFocus();
         InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (focused != null && keyboard != null) keyboard.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+        drawerPreview = preview;
+        navigationDrawer = new NavigationDrawer(this, landscape, new NavigationDrawer.Host() {
+            @Override public void navigate(Destination destination) { navigateTo(destination); }
+            @Override public void close() { closeDrawer(); }
+        });
+        drawerBattery = new NeonBatteryCapsule(this);
+        drawerBattery.update(batteryPercent, charging);
+        navigationDrawer.setStatusView(drawerBattery);
+        activityRoot.addView(navigationDrawer, new FrameLayout.LayoutParams(-1, -1));
+        shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        updateAssistantVisibility(latestPcState);
+        attachDrawerContent();
+        updateDrawer();
+        updateClock();
+        navigationDrawer.requestApplyInsets();
+    }
 
-        AlertDialog dialog = new AlertDialog.Builder(this).create();
-        LinearLayout entries = column();
-        entries.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView heading = label("Menu", 22, TEXT, true);
-        heading.setAccessibilityHeading(true);
-        heading.setPadding(dp(11), dp(2), 0, dp(8));
-        entries.addView(heading);
+    private void attachDrawerContent() {
+        if (navigationDrawer == null) return;
+        View content = assistantVisible() ? assistantPanel : scroll;
+        if (drawerContent == content) return;
+        restoreDrawerContent();
+        navigationDrawer.setContent(content);
+        drawerContent = content;
+    }
 
-        Destination current = currentDestination();
-        for (Destination destination : Destination.values()) {
-            boolean available = destinationAvailable(destination);
-            String caption = destination == Destination.VOICE
-                ? (assistantSession.voiceEnabled ? "Desativar voz" : "Ativar voz") : destination.label;
-            if (!available) {
-                caption += destination == Destination.MUSIC ? " · sem faixa disponível" : " · nenhum jogo ativo";
-            }
-            TextView row = label(caption, 15, destination == current ? CYAN_SHORTCUTS : TEXT, true);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(11), dp(4), dp(11), dp(4));
-            row.setMinHeight(dp(landscape ? 39 : 48));
-            row.setEnabled(available);
-            row.setFocusable(available);
-            row.setSelected(destination == current);
-            if (available) {
-                GradientDrawable fill = new GradientDrawable();
-                fill.setCornerRadius(dp(11));
-                fill.setColor(destination == current ? 0xBD38376F : Color.TRANSPARENT);
-                GradientDrawable mask = new GradientDrawable();
-                mask.setCornerRadius(dp(11));
-                mask.setColor(Color.WHITE);
-                row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x3FD4CCFF), fill, mask));
-                row.setOnClickListener(view -> {
-                    dialog.dismiss();
-                    navigateTo(destination);
-                });
-            } else {
-                row.setTextColor(MUTED);
-                row.setAlpha(.74f);
-            }
-            entries.addView(row, new LinearLayout.LayoutParams(-1, -2));
-        }
-        ScrollView menuBody = new ScrollView(this);
-        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[] {0xFA252043, 0xFA121A3B});
-        surface.setCornerRadius(dp(22));
-        surface.setStroke(dp(1), 0xAD726EAF);
-        menuBody.setBackground(surface);
-        menuBody.setClipToOutline(true);
-        menuBody.addView(entries, new ScrollView.LayoutParams(-1, -2));
-        dialog.setView(menuBody, 0, 0, 0, 0);
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setLayout(Math.min(dp(382), getResources().getDisplayMetrics().widthPixels - dp(32)), -2);
+    private void restoreDrawerContent() {
+        View content = drawerContent;
+        if (content == null) return;
+        navigationDrawer.clearContent();
+        drawerContent = null;
+        if (content == scroll) {
+            dashboard.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        } else if (content == assistantPanel) {
+            screens.addView(assistantPanel, new FrameLayout.LayoutParams(-1, -1));
         }
     }
 
+    private void closeDrawer() {
+        if (navigationDrawer == null) return;
+        restoreDrawerContent();
+        activityRoot.removeView(navigationDrawer);
+        navigationDrawer = null;
+        drawerPreview = null;
+        drawerBattery = null;
+        shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        selectedAt = SystemClock.elapsedRealtime();
+        updateAssistantVisibility(latestPcState);
+        if (!assistantVisible()) showDashboard();
+    }
+
+    private void updateDrawer() {
+        if (navigationDrawer == null) return;
+        boolean connected = latestPcState != null;
+        navigationDrawer.update(drawerPreview == null ? currentDestination() : drawerPreview, connected,
+            destinationAvailable(Destination.MULTIMEDIA), destinationAvailable(Destination.GAMING),
+            destinationAvailable(Destination.FOOTBALL), assistantSession.voiceEnabled);
+    }
+
     private boolean destinationAvailable(Destination destination) {
-        if (destination == Destination.MUSIC) return latestPcState != null && observedMusic != null;
+        if (destination == Destination.MULTIMEDIA) return latestPcState != null && observedMusic != null;
         if (destination == Destination.GAMING) {
             return latestPcState != null && isGameActive(latestPcState.optJSONObject("gaming"));
         }
+        if (destination == Destination.FOOTBALL) return hasFootball(latestPcState);
         return true;
     }
 
     private Destination currentDestination() {
-        if (assistantPanel != null) return Destination.ASSISTANT;
-        if (shortcutsOpen) return pcControlsOpen ? Destination.PC_CONTROLS : Destination.SHORTCUTS;
-        if (selectedGame != null) {
-            if ("musica".equals(shownKey)) return Destination.MUSIC;
-            if ("jogo".equals(shownKey)) return Destination.GAMING;
-        }
+        if (assistantVisible()) return Destination.ASSISTANT;
+        if ("atalhos-controles".equals(shownKey)) return Destination.PC_CONTROLS;
+        if ("atalhos".equals(shownKey)) return Destination.SHORTCUTS;
+        if ("musica".equals(shownKey)) return Destination.MULTIMEDIA;
+        if ("jogo".equals(shownKey)) return Destination.GAMING;
+        if (shownKey != null && ("evento".equals(shownKey) || shownKey.startsWith("placar-"))) return Destination.FOOTBALL;
         return Destination.AUTOMATIC;
     }
 
@@ -519,21 +553,27 @@ public final class MainActivity extends Activity {
             toggleVoice();
             return;
         }
+        if (navigationDrawer != null) drawerPreview = destination;
         if (destination == Destination.ASSISTANT) {
             openAssistant();
+            updateAssistantVisibility(latestPcState);
+            attachDrawerContent();
+            updateDrawer();
             return;
         }
         detachAssistant();
         shortcutsOpen = destination == Destination.SHORTCUTS || destination == Destination.PC_CONTROLS;
         pcControlsOpen = destination == Destination.PC_CONTROLS;
-        if (destination == Destination.AUTOMATIC) {
+        if (destination == Destination.AUTOMATIC || destination == Destination.FOOTBALL) {
             selectedGame = null;
-        } else if (destination == Destination.MUSIC || destination == Destination.GAMING) {
+        } else if (destination == Destination.MULTIMEDIA || destination == Destination.GAMING) {
             JSONObject game = latestPcState.optJSONObject("gaming");
             selectedGame = isGameActive(game) ? value(game, "game") : "";
             selectedGameGaming = destination == Destination.GAMING;
         }
         showDashboard();
+        attachDrawerContent();
+        updateDrawer();
         updateClock();
     }
 
@@ -559,21 +599,8 @@ public final class MainActivity extends Activity {
         wifiSize.rightMargin = dp(11);
         status.addView(wifi, wifiSize);
 
-        LinearLayout capsule = new LinearLayout(this);
-        capsule.setGravity(Gravity.CENTER);
-        capsule.setPadding(dp(8), 0, dp(8), 0);
-        capsule.setMinimumWidth(dp(76));
-        batteryFill = new BatteryFill();
-        capsule.setBackground(batteryFill);
-        bolt = new Icon(this, Icon.BOLT);
-        bolt.setVisibility(View.GONE);
-        LinearLayout.LayoutParams boltSize = new LinearLayout.LayoutParams(dp(15), dp(15));
-        boltSize.rightMargin = dp(3);
-        capsule.addView(bolt, boltSize);
-        battery = label("—", 17, TEXT, true);
-        battery.setFontFeatureSettings("tnum");
-        capsule.addView(battery);
-        status.addView(capsule, new LinearLayout.LayoutParams(-2, dp(32)));
+        battery = new NeonBatteryCapsule(this);
+        status.addView(battery, new LinearLayout.LayoutParams(-2, -2));
         return status;
     }
 
@@ -581,15 +608,11 @@ public final class MainActivity extends Activity {
         if (intent == null) return;
         int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
         int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
-        int percent = level >= 0 && scale > 0 ? Math.round(100f * level / scale) : -1;
-        boolean charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        batteryPercent = level >= 0 && scale > 0 ? Math.round(100f * level / scale) : -1;
+        charging = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             == BatteryManager.BATTERY_STATUS_CHARGING;
-        bolt.setVisibility(charging ? View.VISIBLE : View.GONE);
-        battery.setText(percent >= 0 ? percent + "%" : "—");
-        battery.setContentDescription(percent >= 0
-            ? "Bateria do celular, " + percent + " por cento" + (charging ? ", carregando" : "")
-            : "Bateria do celular indisponível");
-        batteryFill.update(percent, charging);
+        battery.update(batteryPercent, charging);
+        if (drawerBattery != null) drawerBattery.update(batteryPercent, charging);
     }
 
     private void updateWifi() {
@@ -602,6 +625,9 @@ public final class MainActivity extends Activity {
 
     private void updateClock() {
         Date now = new Date();
+        if (navigationDrawer != null) {
+            navigationDrawer.updateClock(timeFormat.format(now), formattedDate(compactDateFormat, now));
+        }
         if ("clock".equals(shownKey)) {
             clock.setText(timeFormat.format(now));
             date.setText(formattedDate(dateFormat, now));
@@ -663,7 +689,6 @@ public final class MainActivity extends Activity {
                 if (currentSession != session) return;
                 boolean connected = latestPcState != null;
                 JSONObject currentMusic = musicForSnapshot(state.optJSONObject("music"));
-                boolean musicEntrance = musicChanged(observedMusic, currentMusic);
                 observedMusic = currentMusic;
                 latestPcState = state;
                 JSONObject gaming = state.optJSONObject("gaming");
@@ -671,12 +696,13 @@ public final class MainActivity extends Activity {
                 if (selectedGame != null && (!selectedGame.equals(activeGame)
                     || (activeGame.isEmpty() && currentMusic == null))) selectedGame = null;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
-                if (assistantPanel == null) {
-                    render(state, currentMusic, musicEntrance);
-                } else {
+                if (assistantPanel != null) {
                     assistantPanel.setConnectionAvailable(true);
                     syncAssistantSettings(!connected);
+                    updateAssistantVisibility(state);
                 }
+                if (!assistantVisible()) render(state, currentMusic);
+                updateDrawer();
             });
         } catch (IOException | org.json.JSONException error) {
             offline(currentSession, false);
@@ -733,8 +759,28 @@ public final class MainActivity extends Activity {
         assistantPanel.setConnectionAvailable(latestPcState != null);
         assistantPanel.setVoiceStatus(assistantSession.voiceEnabled ? voiceStatus : "");
         screens.addView(assistantPanel, new FrameLayout.LayoutParams(-1, -1));
-        dashboard.setVisibility(View.GONE);
+        if (navigationDrawer != null) drawerPreview = Destination.ASSISTANT;
+        updateAssistantVisibility(latestPcState);
+        if (navigationDrawer != null) {
+            attachDrawerContent();
+            updateDrawer();
+        }
         syncAssistantSettings(true);
+    }
+
+    private boolean assistantVisible() {
+        return assistantPanel != null && assistantPanel.getVisibility() == View.VISIBLE;
+    }
+
+    private void updateAssistantVisibility(JSONObject state) {
+        if (assistantPanel == null) return;
+        boolean visible = navigationDrawer == null ? !hasFootball(state) : drawerPreview == Destination.ASSISTANT;
+        if (!visible && assistantVisible()) {
+            InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(assistantPanel.getWindowToken(), 0);
+        }
+        assistantPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        dashboard.setVisibility(visible ? View.GONE : View.VISIBLE);
     }
 
     private void toggleVoice() {
@@ -839,6 +885,7 @@ public final class MainActivity extends Activity {
         voiceIndicator.setVisibility(enabled ? View.VISIBLE : View.GONE);
         voiceIndicator.setContentDescription(enabled ? voiceStatus : "");
         if (assistantPanel != null) assistantPanel.setVoiceStatus(enabled ? voiceStatus : "");
+        updateDrawer();
     }
 
     private void onVoiceRequest(String text) {
@@ -873,7 +920,10 @@ public final class MainActivity extends Activity {
     private void closeAssistant() {
         if (assistantPanel == null) return;
         detachAssistant();
+        if (navigationDrawer != null) drawerPreview = currentDestination();
         showDashboard();
+        attachDrawerContent();
+        updateDrawer();
         updateClock();
     }
 
@@ -881,7 +931,12 @@ public final class MainActivity extends Activity {
         if (assistantPanel == null) return;
         InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (keyboard != null) keyboard.hideSoftInputFromWindow(assistantPanel.getWindowToken(), 0);
-        screens.removeView(assistantPanel);
+        if (drawerContent == assistantPanel) {
+            navigationDrawer.clearContent();
+            drawerContent = null;
+        } else {
+            screens.removeView(assistantPanel);
+        }
         assistantPanel = null;
         assistantSession.open = false;
         pendingVoiceQuery = null;
@@ -1164,12 +1219,13 @@ public final class MainActivity extends Activity {
             } else {
                 showStatus("Aguardando o Island", OFFLINE);
             }
-            if (assistantPanel == null) {
-                showDashboard();
-            } else if (pendingVoiceQuery != null) {
+            updateAssistantVisibility(null);
+            if (!assistantVisible()) showDashboard();
+            if (assistantPanel != null && pendingVoiceQuery != null) {
                 restorePendingVoiceQuery();
                 showAssistantError("A conexão USB caiu antes que o pedido por voz fosse enviado.");
             }
+            updateDrawer();
         });
     }
 
@@ -1183,68 +1239,40 @@ public final class MainActivity extends Activity {
         return observedMusic != null && now - lastMediaSnapshotAt < MEDIA_GAP_GRACE_MS ? observedMusic : null;
     }
 
-    private static boolean musicChanged(JSONObject previous, JSONObject current) {
-        String title = value(current, "title");
-        if (title.isEmpty()) return false;
-        if (current.optBoolean("playing") && (previous == null || !previous.optBoolean("playing"))) return true;
-        if (previous == null) return false;
-        String track = value(current, "track");
-        String previousTrack = value(previous, "track");
-        if (!track.isEmpty() && !previousTrack.isEmpty()) return !track.equals(previousTrack);
-        return !title.equals(value(previous, "title"))
-            || !value(current, "artist").equals(value(previous, "artist"))
-            || !value(current, "service").equals(value(previous, "service"));
-    }
-
-    private void render(JSONObject state, JSONObject music, boolean musicEntrance) {
+    private void render(JSONObject state, JSONObject music) {
+        JSONObject gaming = state.optJSONObject("gaming");
+        boolean activeGame = isGameActive(gaming);
+        if (navigationDrawer != null && renderDrawerPreview(state, music, gaming)) return;
+        if (renderFootball(state)) return;
+        // Older Windows versions do not report idleness; use their activity data as before.
+        if (!shortcutsOpen && selectedGame == null && state.optDouble("idleSeconds", -1) >= IDLE_SECONDS) {
+            showIdle();
+            return;
+        }
         if (shortcutsOpen) {
             showShortcuts();
             return;
         }
-        JSONObject gaming = state.optJSONObject("gaming");
-        boolean activeGame = isGameActive(gaming);
-        boolean viewingGaming = activeGame && showGamingInsteadOfMusic(music);
-        if (viewingGaming) {
+        if (activeGame && selectedGame == null && music != null && music.optBoolean("playing")) {
+            List<Scene> active = new ArrayList<>(2);
+            active.add(musicScene(music));
+            active.add(gamingScene(gaming));
+            showScenes("rodizio-midia-jogo", active);
+            return;
+        }
+        boolean holdMedia = "musica".equals(shownKey) && mediaInteractionInProgress(SystemClock.elapsedRealtime());
+        if (activeGame && (music == null || (selectedGame == null ? !holdMedia : selectedGameGaming))) {
             showScenes("jogo", Collections.singletonList(gamingScene(gaming)));
             return;
         }
         if (music != null) {
-            JSONObject capabilities = music.optJSONObject("controls");
-            String presentation = join(value(music, "track"), value(music, "title"), value(music, "artist"),
-                value(music, "service"), capabilities == null ? "" : capabilities.toString());
-            showScenes("musica", Collections.singletonList(
-                new Scene("musica", presentation, () -> musicCard(music, capabilities))));
-            updateMusic(music);
-            if (musicEntrance) musicPanel.playEntrance();
-            return;
-        }
-        JSONObject event = state.optJSONObject("event");
-        if (hasScore(event)) {
-            showScenes("evento", Collections.singletonList(
-                footballScene("evento", event, eventTitle(event), eventDetail(event))));
+            showScenes("musica", Collections.singletonList(musicScene(music)));
             return;
         }
         String alert = value(state, "alert");
         if (!alert.isEmpty()) {
             showScenes("alerta", Collections.singletonList(new Scene("alerta", alert,
                 () -> card("Alerta", alert, OFFLINE, true))));
-            return;
-        }
-
-        List<Scene> matchesOnAir = new ArrayList<>();
-        JSONArray matches = state.optJSONArray("matches");
-        if (matches != null) {
-            for (int index = 0; index < matches.length(); index++) {
-                JSONObject game = matches.optJSONObject(index);
-                if (!hasScore(game)) continue;
-                String id = value(game, "id");
-                String competition = value(game, "cup");
-                String key = "placar-" + (id.isEmpty() ? index : id);
-                matchesOnAir.add(footballScene(key, game, competition.isEmpty() ? "Futebol" : competition, ""));
-            }
-        }
-        if (!matchesOnAir.isEmpty()) {
-            showScenes("placares", matchesOnAir);
             return;
         }
 
@@ -1270,8 +1298,93 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private boolean renderDrawerPreview(JSONObject state, JSONObject music, JSONObject gaming) {
+        if (drawerPreview == null) return false;
+        switch (drawerPreview) {
+            case SHORTCUTS:
+            case PC_CONTROLS:
+                showShortcuts();
+                return true;
+            case MULTIMEDIA:
+                if (music == null) return false;
+                showScenes("musica", Collections.singletonList(musicScene(music)));
+                return true;
+            case GAMING:
+                if (!isGameActive(gaming)) return false;
+                showScenes("jogo", Collections.singletonList(gamingScene(gaming)));
+                return true;
+            case FOOTBALL:
+                return renderFootball(state);
+            default:
+                return false;
+        }
+    }
+
+    private boolean renderFootball(JSONObject state) {
+        JSONObject event = state.optJSONObject("event");
+        if (hasScore(event)) {
+            showScenes("evento", Collections.singletonList(
+                footballScene("evento", event, eventTitle(event), eventDetail(event))));
+            return true;
+        }
+        List<Scene> live = new ArrayList<>();
+        JSONArray matches = state.optJSONArray("matches");
+        if (matches != null) {
+            for (int index = 0; index < matches.length(); index++) {
+                JSONObject game = matches.optJSONObject(index);
+                if (!hasScore(game)) continue;
+                String id = value(game, "id");
+                String competition = value(game, "cup");
+                String key = "placar-" + (id.isEmpty() ? index : id);
+                live.add(footballScene(key, game, competition.isEmpty() ? "Futebol" : competition, ""));
+            }
+        }
+        if (live.isEmpty()) return false;
+        showScenes("placares", live);
+        return true;
+    }
+
+    private static boolean hasFootball(JSONObject state) {
+        if (state == null) return false;
+        if (hasScore(state.optJSONObject("event"))) return true;
+        JSONArray matches = state.optJSONArray("matches");
+        if (matches != null) {
+            for (int index = 0; index < matches.length(); index++) {
+                if (hasScore(matches.optJSONObject(index))) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean mediaInteractionInProgress(long now) {
+        return mediaTouchActive || now < mediaHoldUntil;
+    }
+
+    private Scene musicScene(JSONObject music) {
+        JSONObject capabilities = music.optJSONObject("controls");
+        String presentation = join(value(music, "track"), value(music, "title"), value(music, "artist"),
+            value(music, "service"), capabilities == null ? "" : capabilities.toString());
+        return new Scene("musica", presentation, () -> musicCard(music, capabilities), () -> {
+            updateMusic(music);
+            String identity = value(music, "track");
+            if (identity.isEmpty()) {
+                String metadata = new JSONArray().put(value(music, "service")).put(value(music, "title"))
+                    .put(value(music, "artist")).toString();
+                identity = UUID.nameUUIDFromBytes(metadata.getBytes(StandardCharsets.UTF_8)).toString();
+            }
+            if (!identity.equals(introTrack)) {
+                introTrack = identity;
+                introPending = true;
+            }
+            if (introPending && music.optBoolean("playing")) {
+                introPending = false;
+                musicPanel.playEntrance();
+            }
+        });
+    }
+
     private void showDashboard() {
-        if (latestPcState != null) render(latestPcState, observedMusic, false);
+        if (latestPcState != null) render(latestPcState, observedMusic);
         else if (shortcutsOpen) showShortcuts();
         else showIdle();
     }
@@ -1503,11 +1616,6 @@ public final class MainActivity extends Activity {
 
     private static boolean isGameActive(JSONObject gaming) {
         return gaming != null && gaming.optBoolean("active");
-    }
-
-    private boolean showGamingInsteadOfMusic(JSONObject music) {
-        if (music == null) return true;
-        return selectedGame != null ? selectedGameGaming : !music.optBoolean("playing");
     }
 
     private Scene gamingScene(JSONObject gaming) {
@@ -1976,7 +2084,9 @@ public final class MainActivity extends Activity {
         if (current < 0) {
             current = 0;
             selectedAt = now;
-        } else if (scenes.size() > 1 && now - selectedAt >= ROTATION_MS) {
+        } else if (scenes.size() > 1 && navigationDrawer == null && now - selectedAt >= ROTATION_MS
+            && (!"rodizio-midia-jogo".equals(group) || !"musica".equals(shownKey)
+                || !mediaInteractionInProgress(now))) {
             current = (current + 1) % scenes.size();
             selectedAt = now;
         }
@@ -2001,6 +2111,7 @@ public final class MainActivity extends Activity {
         if (!music) {
             musicPanel = null;
             visibleArtworkPath = null;
+            mediaTouchActive = false;
         }
         if (!gaming) gamingPanel = null;
         if (!pcControls) shortcutsPanel = null;
@@ -2138,11 +2249,9 @@ public final class MainActivity extends Activity {
     private static final class Icon extends View {
         static final int WIFI = 0;
         static final int CALENDAR = 1;
-        static final int BOLT = 2;
         private final int kind;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF arc = new RectF();
-        private final Path lightning = new Path();
 
         Icon(Context context, int kind) {
             super(context);
@@ -2150,13 +2259,6 @@ public final class MainActivity extends Activity {
             paint.setColor(TEXT);
             paint.setStrokeWidth(1.9f);
             paint.setStrokeCap(Paint.Cap.ROUND);
-            lightning.moveTo(14, 1);
-            lightning.lineTo(4, 14);
-            lightning.lineTo(11, 14);
-            lightning.lineTo(9, 23);
-            lightning.lineTo(20, 9);
-            lightning.lineTo(13, 9);
-            lightning.close();
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -2170,7 +2272,7 @@ public final class MainActivity extends Activity {
                 canvas.drawArc(arc, -135, 90, false, paint);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(12, 15, 1.7f, paint);
-            } else if (kind == CALENDAR) {
+            } else {
                 canvas.drawRoundRect(3, 5, 21, 21, 2, 2, paint);
                 canvas.drawLine(7, 3, 7, 7, paint);
                 canvas.drawLine(17, 3, 17, 7, paint);
@@ -2181,50 +2283,9 @@ public final class MainActivity extends Activity {
                 canvas.drawCircle(16, 14, 1, paint);
                 canvas.drawCircle(8, 17.5f, 1, paint);
                 canvas.drawCircle(12, 17.5f, 1, paint);
-            } else {
-                paint.setStyle(Paint.Style.FILL);
-                canvas.drawPath(lightning, paint);
             }
             canvas.restore();
         }
     }
 
-    private static final class BatteryFill extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF outline = new RectF();
-        private int percent;
-        private boolean charging;
-
-        void update(int percent, boolean charging) {
-            this.percent = Math.max(0, Math.min(100, percent));
-            this.charging = charging;
-            invalidateSelf();
-        }
-
-        @Override public void draw(Canvas canvas) {
-            outline.set(getBounds());
-            float edge = outline.height() * 0.07f;
-            outline.inset(edge, edge);
-            float radius = outline.height() / 2;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(0xDB343746);
-            canvas.drawRoundRect(outline, radius, radius, paint);
-
-            canvas.save();
-            canvas.clipRect(outline.left, outline.top,
-                outline.left + outline.width() * percent / 100f, outline.bottom);
-            paint.setColor(charging ? 0xFF137949 : percent <= 20 ? 0xFFA63D53 : 0xFF4B4277);
-            canvas.drawRoundRect(outline, radius, radius, paint);
-            canvas.restore();
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(edge * 2);
-            paint.setColor(0xC2D9D9E5);
-            canvas.drawRoundRect(outline, radius, radius, paint);
-        }
-
-        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
-        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); }
-        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
-    }
 }

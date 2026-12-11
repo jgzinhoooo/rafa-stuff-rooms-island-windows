@@ -11,8 +11,10 @@ Item {
  id:r
  property var s: ({media:{}})
  property var phoneMatchDetails: ({})
+ property real phoneIdleSeconds:-1
  readonly property string phoneSnapshot: JSON.stringify({
     protocol: 1, version: islandVersion,
+    idleSeconds: phoneIdleSeconds < 0 ? null : phoneIdleSeconds,
     matches: matches.map(game => PhoneFootball.snapshot(game, phoneMatchDetails[game.id], Scores.clockLabel(game, footballNow))),
     event: PhoneFootball.snapshot(spotlight, phoneMatchDetails[spotlight?.id], Scores.clockLabel(spotlight, footballNow)),
     music: {title: s.media.title, artist: s.media.artist, playing: s.media.playing,

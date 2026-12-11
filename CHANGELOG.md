@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.6.0
+- **Android 1.7.0** com painel lateral neon e a aba Multimídia. Use **›** para abrir o painel sobre a tela e **‹** para fechar.
+- O modo automático prioriza os placares de futebol, mostra o relógio após um minuto de inatividade do PC e alterna entre Gaming e Multimídia quando há jogo e música tocando.
+- A animação de entrada da mídia acompanha a troca de faixa.
+
 ## Android v1.6.1
 - O botão **Menu** reúne os acessos ao painel automático, Música, Gaming, Atalhos, Controles do PC e Assistente.
 

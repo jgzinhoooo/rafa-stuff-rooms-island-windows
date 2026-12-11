@@ -42,13 +42,15 @@ A partir do **Island 2.1.0**, a tela de música pode mostrar a capa e controlar 
 
 No **Android 1.3.3**, a capa começa sozinha no centro, desliza pro lado do título e, em seguida, o painel e os controles aparecem. O player continua na tela enquanto a sessão de mídia estiver ativa no Windows, mesmo com a faixa pausada.
 
-O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. No Android 1.6.1, use **Menu** para abrir o painel automático, **Música**, **Gaming**, **Atalhos**, **Controles do PC** ou **Assistente**.
+O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. No Android 1.7.0, abra o menu lateral com **›** para acessar **Automático**, **Multimídia**, **Gaming**, **Futebol**, **Atalhos**, **Controles do PC** e **Assistente**. Use **‹** para fechar o menu.
+
+Os placares de futebol e os avisos de partida têm prioridade na tela principal. Quando há um jogo de PC e uma faixa tocando, o modo automático alterna entre Gaming e Multimídia a cada 12 segundos. Com o **Island 2.6.0** no Windows, após 60 segundos sem atividade de teclado ou mouse, o painel automático mostra o relógio, a data e a bateria.
 
 ### Atalhos do PC
 
-Com o **Island 2.5.0** no PC e o cabo conectado, abra **Menu → Atalhos** para buscar e abrir aplicativos, jogos detectados e pastas padrão do Windows. Os favoritos ficam salvos no celular.
+Com o **Island 2.5.0** ou superior no PC e o cabo conectado, abra o menu lateral e toque em **Atalhos** para buscar e abrir aplicativos, jogos detectados e pastas padrão do Windows. Os favoritos ficam salvos no celular.
 
-Em **Menu → Controles do PC**, você pode ajustar ou silenciar o volume do Windows, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
+Em **Controles do PC**, você pode ajustar ou silenciar o volume do Windows, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
 
 ### Controles Gaming no PC
 
