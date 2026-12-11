@@ -2,6 +2,11 @@ name: Gerar executáveis Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag existente para publicar
+        type: string
+        required: false
   push:
     branches:
       - main
@@ -17,6 +22,8 @@ jobs:
     steps:
       - name: Baixar projeto
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -80,19 +87,20 @@ jobs:
             Island-Windows.zip
 
       - name: Verificar e publicar release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+          ISLAND_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           $packageVersion = (Get-Content package/version.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$packageVersion") { throw "Tag diferente da versão do pacote" }
+          if ($env:ISLAND_RELEASE_TAG -ne "v$packageVersion") { throw "Tag diferente da versão do pacote" }
           if (-not (Test-Path package/island/phone.html)) { throw "Painel do celular ausente" }
           $smoke = Start-Process -FilePath package/Island.exe -ArgumentList '--smoke' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw "Smoke test do executável falhou: $($smoke.ExitCode)" }
           $hash = (Get-FileHash Island-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Island-Windows.zip" | Set-Content Island-Windows.zip.sha256 -Encoding ascii
           Copy-Item 'dist/Island Installer.exe' Island.Installer.exe
-          gh release create $env:GITHUB_REF_NAME Island-Windows.zip Island-Windows.zip.sha256 Island.Installer.exe --verify-tag --title $env:GITHUB_REF_NAME --generate-notes
+          gh release create $env:ISLAND_RELEASE_TAG Island-Windows.zip Island-Windows.zip.sha256 Island.Installer.exe --verify-tag --title $env:ISLAND_RELEASE_TAG --generate-notes
           exit $LASTEXITCODE
