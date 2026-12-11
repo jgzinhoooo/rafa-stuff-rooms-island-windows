@@ -20,6 +20,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
 from PySide6.QtQuick import QQuickView
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from shiboken6 import delete as delete_qt
 
 from apps import discover_apps
 from phone import PhoneServer
@@ -493,19 +494,19 @@ class _ViewGuard(QObject):
             root = self._view.rootObject()
             if root:
                 root.setProperty("open", False)
-            self._view.show()
             self._on_keep_alive()
             return True
         return super().eventFilter(obj, event)
 
 
 def main():
+    smoke = "--smoke" in sys.argv
     if getattr(sys, "frozen", False):
         try:
             os.chdir(str(Path(sys.executable).resolve().parent))
         except OSError:
             pass
-    if "--smoke" not in sys.argv and not _acquire_single_instance():
+    if not smoke and not _acquire_single_instance():
         return 0
     QQuickStyle.setStyle("Basic")
     fmt = QSurfaceFormat.defaultFormat()
@@ -523,7 +524,7 @@ def main():
         if families:
             app.setFont(QFont(families[0], 10))
     settings = load_config()
-    if settings.get("appearance", {}).get("start_with_windows", False):
+    if not smoke and settings.get("appearance", {}).get("start_with_windows", False):
         set_startup_enabled(True)
     ui = Path(sys.argv[sys.argv.index("--ui-dir") + 1]) / "island"
     shutil.copytree(RESOURCE_ROOT / "island", ui)
@@ -540,23 +541,35 @@ def main():
     view.rootContext().setContextProperty("islandBridge", bridge)
     view.rootContext().setContextProperty("islandConfig", settings)
     view.rootContext().setContextProperty("islandVersion", installed_version)
-    view.rootContext().setContextProperty("islandSmokeTest", "--smoke" in sys.argv)
+    view.rootContext().setContextProperty("islandSmokeTest", smoke)
     view.setResizeMode(QQuickView.SizeViewToRootObject)
     view.setSource(QUrl.fromLocalFile(str(dot)))
+    if smoke:
+        try:
+            if view.status() != QQuickView.Status.Ready or view.rootObject() is None:
+                for error in view.errors():
+                    print(error.toString(), file=sys.stderr, flush=True)
+                return 1
+            snapshot = json.loads(view.rootObject().property("phoneSnapshot"))
+            return 0 if snapshot.get("protocol") == 1 and (ui / "phone.html").is_file() else 1
+        finally:
+            # Destroy the QML engine and its exposed bridge before QApplication.
+            delete_qt(view)
+            delete_qt(bridge)
+            app.shutdown()
     if not view.rootObject():
         errors = view.errors()
         detail = "\\n".join(error.toString() for error in errors) or "O QML não criou a janela principal."
         print(f"Island startup error:\\n{detail}", file=sys.stderr, flush=True)
-        if "--smoke" not in sys.argv:
-            try:
-                from PySide6.QtWidgets import QMessageBox
-                QMessageBox.critical(
-                    None,
-                    "Island",
-                    "A Island não conseguiu iniciar.\\n\\n" + detail,
-                )
-            except Exception:
-                pass
+        try:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.critical(
+                None,
+                "Island",
+                "A Island não conseguiu iniciar.\\n\\n" + detail,
+            )
+        except Exception:
+            pass
         return 1
 
     # QQuickView não fica visível automaticamente no porte Windows.
@@ -564,6 +577,8 @@ def main():
     # mas a Island não aparece na tela.
     launcher_focus_active = False
     phone = None
+    force_phone_mode = False
+    desktop_hidden = False
     last_fg_hwnd = 0
     _dwmapi = ctypes.WinDLL("dwmapi") if os.name == "nt" else None
     _skip_z_classes = {
@@ -593,7 +608,7 @@ def main():
 
     def ensure_topmost(force=False):
         nonlocal last_fg_hwnd
-        if phone is not None or os.name != "nt" or "--smoke" in sys.argv:
+        if desktop_hidden or os.name != "nt":
             return
         try:
             from ctypes import wintypes
@@ -662,7 +677,7 @@ def main():
 
     def set_launcher_focus(enabled):
         nonlocal launcher_focus_active
-        if phone is not None:
+        if desktop_hidden:
             return
         launcher_focus_active = bool(enabled)
         if "--smoke" in sys.argv:
@@ -704,7 +719,7 @@ def main():
 
         def poll_desktop_keys():
             nonlocal prev_keys
-            if phone is not None or os.name != "nt" or launcher_focus_active:
+            if desktop_hidden or os.name != "nt" or launcher_focus_active:
                 prev_keys.clear()
                 return
             try:
@@ -753,7 +768,7 @@ def main():
             if kernel32.WaitForSingleObject(_WAKE_EVENT, 0) == 0:
                 if _ACK_EVENT:
                     kernel32.SetEvent(_ACK_EVENT)
-                if phone is not None:
+                if desktop_hidden:
                     return
                 view.show()
                 place()
@@ -768,38 +783,52 @@ def main():
     app.setWindowIcon(app_icon)
     tray = QSystemTrayIcon(app_icon)
     menu = QMenu()
-    phone_action = menu.addAction("Modo celular (USB)")
+    phone_action = menu.addAction("Modo celular (USB) · manter ilha oculta")
     phone_action.setCheckable(True)
     phone_timer = QTimer()
 
-    def publish_phone_state():
+    def sync_phone():
+        nonlocal desktop_hidden
         if phone is not None:
             phone.snapshot = view.rootObject().property("phoneSnapshot").encode("utf-8")
-
-    def toggle_phone(enabled):
-        nonlocal phone
-        if enabled:
-            try:
-                phone = PhoneServer(ui / "phone.html")
-            except OSError as exc:
-                phone_action.setChecked(False)
-                tray.showMessage("Island", f"Falha ao iniciar o modo celular: {exc}")
-                return
-            publish_phone_state()
-            phone.start()
-            phone_timer.start(1000)
+        hide = force_phone_mode or (phone is not None and phone.android_connected())
+        if hide == desktop_hidden:
+            return
+        if hide and launcher_focus_active:
+            set_launcher_focus(False)
+        desktop_hidden = hide
+        if hide:
             view.hide()
-            tray.showMessage("Island", "Abra http://127.0.0.1:8765 no celular com o USB preparado.")
         else:
-            phone_timer.stop()
-            if phone is not None:
-                phone.close()
-                phone = None
             view.show()
             ensure_topmost(True)
 
-    phone_timer.timeout.connect(publish_phone_state)
+    def start_phone():
+        nonlocal phone
+        if phone is None:
+            try:
+                phone = PhoneServer(ui / "phone.html")
+            except OSError as exc:
+                return str(exc)
+            sync_phone()
+            phone.start()
+            phone_timer.start(1000)
+        return ""
+
+    def toggle_phone(enabled):
+        nonlocal force_phone_mode
+        if enabled:
+            error = start_phone()
+            if error:
+                phone_action.setChecked(False)
+                tray.showMessage("Island", f"Falha ao iniciar o modo celular: {error}")
+                return
+        force_phone_mode = enabled
+        sync_phone()
+
+    phone_timer.timeout.connect(sync_phone)
     phone_action.triggered.connect(toggle_phone)
+    start_phone()
     ver_action = menu.addAction(f"Versão instalada: v{installed_version}")
     ver_action.setEnabled(False)
     menu.addSeparator()

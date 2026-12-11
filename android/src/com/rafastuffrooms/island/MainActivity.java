@@ -1,13 +1,16 @@
 package com.rafastuffrooms.island;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.content.res.Configuration;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -29,12 +32,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 public final class MainActivity extends Activity {
     private static final int PROTOCOL = 1;
@@ -46,6 +51,9 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xFFABBAB4;
     private static final int ACCENT = 0xFFC7FA72;
     private static final int OFFLINE = 0xFFFFBF80;
+    private static final int MUSIC = 0xFFD2C0FF;
+    private static final int GAMING = 0xFF89DBFA;
+    private static final long ROTATION_MS = 12_000;
     private static final Locale BRAZIL = new Locale("pt", "BR");
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -53,9 +61,7 @@ public final class MainActivity extends Activity {
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE, d 'de' MMMM", BRAZIL);
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
-            Date now = new Date();
-            clock.setText(timeFormat.format(now));
-            date.setText(dateFormat.format(now));
+            updateClock();
             ui.postDelayed(this, 1000);
         }
     };
@@ -63,11 +69,16 @@ public final class MainActivity extends Activity {
     private ScheduledExecutorService polling;
     private int session;
     private boolean landscape;
-    private String lastState;
+    private String shownKey;
+    private String shownContent;
+    private String selectedGroup;
+    private String selectedKey;
+    private long selectedAt;
     private TextView clock;
     private TextView date;
     private TextView connection;
-    private LinearLayout cards;
+    private ScrollView scroll;
+    private LinearLayout stage;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -75,7 +86,7 @@ public final class MainActivity extends Activity {
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         createDashboard();
         showStatus("Conectando por USB", MUTED);
-        showMessage("Procurando o Island no Windows", "");
+        showIdle();
     }
 
     @Override protected void onStart() {
@@ -104,7 +115,8 @@ public final class MainActivity extends Activity {
 
     private void createDashboard() {
         LinearLayout root = column();
-        root.setBackgroundColor(BACKGROUND);
+        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[] {0xFF142321, BACKGROUND, BACKGROUND}));
         int side = dp(landscape ? 42 : 20);
         root.setPadding(side, dp(landscape ? 14 : 24), side, dp(10));
 
@@ -118,24 +130,39 @@ public final class MainActivity extends Activity {
         bar.addView(connection, new LinearLayout.LayoutParams(-2, -2));
         root.addView(bar);
 
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        stage = column();
+        stage.setGravity(Gravity.CENTER);
+        stage.setPadding(0, dp(12), 0, dp(12));
+        scroll.addView(stage, new ScrollView.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+    }
+
+    private void updateClock() {
+        if (!"clock".equals(shownKey)) return;
+        Date now = new Date();
+        clock.setText(timeFormat.format(now));
+        date.setText(dateFormat.format(now));
+    }
+
+    private void showIdle() {
+        selectedGroup = null;
+        selectedKey = null;
+        if ("clock".equals(shownKey)) return;
         LinearLayout time = column();
-        time.setPadding(0, dp(landscape ? 5 : 14), 0, dp(landscape ? 13 : 20));
-        clock = label("", landscape ? 48 : 74, TEXT, false);
+        time.setGravity(Gravity.CENTER);
+        clock = label("", landscape ? 116 : 84, TEXT, false);
         clock.setFontFeatureSettings("tnum");
         clock.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         time.addView(clock);
-        date = label("", 14, MUTED, false);
+        date = label("", 18, ACCENT, false);
+        date.setGravity(Gravity.CENTER);
         time.addView(date);
-        root.addView(time);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(false);
-        scroll.setVerticalScrollBarEnabled(false);
-        cards = column();
-        cards.setPadding(0, 0, 0, dp(10));
-        scroll.addView(cards, new ScrollView.LayoutParams(-1, -2));
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        replaceScene("clock", "", time);
+        updateClock();
     }
 
     private void refresh(int currentSession) {
@@ -146,6 +173,7 @@ public final class MainActivity extends Activity {
             request.setReadTimeout(2000);
             request.setInstanceFollowRedirects(false);
             request.setUseCaches(false);
+            request.setRequestProperty("X-Island-Client", "android");
             int status = request.getResponseCode();
             if (status == 404) {
                 offline(currentSession, true);
@@ -167,8 +195,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             ui.post(() -> {
-                if (currentSession != session || content.equals(lastState)) return;
-                lastState = content;
+                if (currentSession != session) return;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
                 render(state);
             });
@@ -180,79 +207,99 @@ public final class MainActivity extends Activity {
     }
 
     private void offline(int currentSession, boolean incompatible) {
-        String key = incompatible ? "incompatible" : "offline";
         ui.post(() -> {
-            if (currentSession != session || key.equals(lastState)) return;
-            lastState = key;
+            if (currentSession != session) return;
             if (incompatible) {
                 showStatus("Versão incompatível", OFFLINE);
-                showMessage("Atualize o Island", "O app e o Island do Windows precisam usar o mesmo protocolo.");
             } else {
-                showStatus("USB desconectado", OFFLINE);
-                showMessage("Aguardando o PC", "Conecte o cabo USB e ative Modo celular no Island do Windows.");
+                showStatus("Aguardando o Island", OFFLINE);
             }
+            showIdle();
         });
     }
 
     private void render(JSONObject state) {
-        List<LinearLayout> items = new ArrayList<>();
         JSONObject event = state.optJSONObject("event");
         if (hasScore(event)) {
-            items.add(matchCard(event, eventTitle(event), eventDetail(event), true));
+            showScenes("evento", Collections.singletonList(new Scene("evento", event.toString(),
+                () -> matchCard(event, eventTitle(event), eventDetail(event), true))));
+            return;
         }
+        String alert = value(state, "alert");
+        if (!alert.isEmpty()) {
+            showScenes("alerta", Collections.singletonList(new Scene("alerta", alert,
+                () -> card("Alerta", alert, OFFLINE, true))));
+            return;
+        }
+
+        List<Scene> matchesOnAir = new ArrayList<>();
         JSONArray matches = state.optJSONArray("matches");
         if (matches != null) {
             for (int index = 0; index < matches.length(); index++) {
                 JSONObject game = matches.optJSONObject(index);
                 if (!hasScore(game)) continue;
                 String id = value(game, "id");
-                if (!id.isEmpty() && id.equals(value(event, "id"))) continue;
                 String competition = value(game, "cup");
-                items.add(matchCard(game, competition.isEmpty() ? "Futebol" : competition, "", false));
+                String key = "placar-" + (id.isEmpty() ? index : id);
+                matchesOnAir.add(new Scene(key, game.toString(),
+                    () -> matchCard(game, competition.isEmpty() ? "Futebol" : competition, "", false)));
             }
         }
-        String alert = value(state, "alert");
-        if (!alert.isEmpty()) items.add(card("Alerta", alert, true));
+        if (!matchesOnAir.isEmpty()) {
+            showScenes("placares", matchesOnAir);
+            return;
+        }
 
+        List<Scene> activity = new ArrayList<>();
         JSONObject music = state.optJSONObject("music");
-        if (!value(music, "title").isEmpty()) {
-            LinearLayout nowPlaying = card(music.optBoolean("playing") ? "Tocando agora" : "Música pausada",
-                join(value(music, "title"), value(music, "artist")), false);
-            double duration = music.optDouble("length", 0);
-            double position = music.optDouble("position", 0);
-            if (Double.isFinite(duration) && Double.isFinite(position) && duration > 0) {
-                ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                progress.setMax(1000);
-                progress.setProgress((int) Math.min(1000, Math.max(0, 1000 * position / duration)));
-                progress.setProgressTintList(ColorStateList.valueOf(ACCENT));
-                progress.setContentDescription("Progresso da faixa");
-                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(6));
-                params.topMargin = dp(12);
-                nowPlaying.addView(progress, params);
-            }
-            items.add(nowPlaying);
+        if (!value(music, "title").isEmpty() && music.optBoolean("playing")) {
+            activity.add(new Scene("musica", music.toString(), () -> musicCard(music)));
         }
 
         JSONObject gaming = state.optJSONObject("gaming");
         if (gaming != null && gaming.optBoolean("active")) {
-            String title = value(gaming, "game");
-            items.add(card(title.isEmpty() ? "Modo Gaming" : title,
-                join(metric(gaming, "cpu", "CPU ", "%"), metric(gaming, "gpu", "GPU ", "%"),
-                    metric(gaming, "ram", "RAM ", "%"), metric(gaming, "fps", "", " FPS")), false));
+            String name = value(gaming, "game");
+            String stats = join(metric(gaming, "cpu", "CPU ", "%"), metric(gaming, "gpu", "GPU ", "%"),
+                metric(gaming, "ram", "RAM ", "%"), metric(gaming, "fps", "", " FPS"));
+            activity.add(new Scene("jogo", join(name, stats),
+                () -> card(name.isEmpty() ? "Modo Gaming" : name, stats, GAMING, false)));
         }
         JSONArray devices = state.optJSONArray("devices");
         if (devices != null) {
             for (int index = 0; index < devices.length(); index++) {
                 JSONObject device = devices.optJSONObject(index);
+                if (device == null || ("pc".equals(value(device, "kind")) && device.optInt("battery") == 100)) {
+                    continue;
+                }
                 String battery = metric(device, "battery", "Bateria ", "%");
-                if (!battery.isEmpty()) items.add(card(value(device, "name"), battery, false));
+                String name = value(device, "name");
+                if (!battery.isEmpty()) {
+                    activity.add(new Scene("bateria-" + name, battery, () -> card(name, battery, OFFLINE, false)));
+                }
             }
         }
-        if (items.isEmpty()) {
-            showMessage("PC conectado", "As atividades do Island aparecem aqui.");
+        if (activity.isEmpty()) {
+            showIdle();
         } else {
-            showCards(items);
+            showScenes("atividade", activity);
         }
+    }
+
+    private LinearLayout musicCard(JSONObject music) {
+        LinearLayout nowPlaying = card(value(music, "title"), value(music, "artist"), MUSIC, false);
+        double duration = music.optDouble("length", 0);
+        double position = music.optDouble("position", 0);
+        if (Double.isFinite(duration) && Double.isFinite(position) && duration > 0) {
+            ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            progress.setMax(1000);
+            progress.setProgress((int) Math.min(1000, Math.max(0, 1000 * position / duration)));
+            progress.setProgressTintList(ColorStateList.valueOf(MUSIC));
+            progress.setContentDescription("Progresso da faixa");
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(8));
+            params.topMargin = dp(18);
+            nowPlaying.addView(progress, params);
+        }
+        return nowPlaying;
     }
 
     private static boolean hasScore(JSONObject match) {
@@ -290,20 +337,21 @@ public final class MainActivity extends Activity {
     }
 
     private LinearLayout matchCard(JSONObject game, String title, String detail, boolean highlighted) {
-        LinearLayout box = card(title, join(value(game, "stage"), value(game, "clock")), highlighted);
+        LinearLayout box = card(title, join(value(game, "stage"), value(game, "clock")), ACCENT, highlighted);
         JSONObject home = game.optJSONObject("home");
         JSONObject away = game.optJSONObject("away");
         LinearLayout score = new LinearLayout(this);
         score.setGravity(Gravity.CENTER_VERTICAL);
         score.setPadding(0, dp(12), 0, 0);
-        TextView homeName = label(value(home, "name"), 15, TEXT, true);
-        TextView awayName = label(value(away, "name"), 15, TEXT, true);
+        TextView homeName = label(value(home, "name"), landscape ? 28 : 19, TEXT, true);
+        TextView awayName = label(value(away, "name"), landscape ? 28 : 19, TEXT, true);
         homeName.setGravity(Gravity.END);
         homeName.setMaxLines(2);
         awayName.setMaxLines(2);
         homeName.setEllipsize(TextUtils.TruncateAt.END);
         awayName.setEllipsize(TextUtils.TruncateAt.END);
-        TextView result = label(value(home, "goals") + " × " + value(away, "goals"), 30, TEXT, true);
+        TextView result = label(value(home, "goals") + " × " + value(away, "goals"),
+            landscape ? 62 : 44, TEXT, true);
         result.setFontFeatureSettings("tnum");
         result.setPadding(dp(10), 0, dp(10), 0);
         score.addView(homeName, new LinearLayout.LayoutParams(0, -2, 1));
@@ -315,46 +363,87 @@ public final class MainActivity extends Activity {
     }
 
     private void showStatus(String copy, int color) {
+        if (copy.contentEquals(connection.getText())) return;
         connection.setText(copy);
         connection.setTextColor(color);
         connection.setBackground(background(0xFF172321, BORDER, 28));
     }
 
-    private void showMessage(String title, String detail) {
-        List<LinearLayout> items = new ArrayList<>();
-        items.add(card(title, detail, false));
-        showCards(items);
-    }
+    private static final class Scene {
+        final String key;
+        final String content;
+        final Supplier<LinearLayout> draw;
 
-    private void showCards(List<LinearLayout> items) {
-        cards.removeAllViews();
-        for (int index = 0; index < items.size();) {
-            LinearLayout line = new LinearLayout(this);
-            LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
-            row.bottomMargin = dp(10);
-            line.addView(items.get(index++), new LinearLayout.LayoutParams(0, -2, 1));
-            if (landscape && index < items.size()) {
-                LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, -2, 1);
-                right.leftMargin = dp(10);
-                line.addView(items.get(index++), right);
-            }
-            cards.addView(line, row);
+        Scene(String key, String content, Supplier<LinearLayout> draw) {
+            this.key = key;
+            this.content = content;
+            this.draw = draw;
         }
     }
 
-    private LinearLayout card(String title, String detail, boolean highlighted) {
+    private void showScenes(String group, List<Scene> scenes) {
+        int current = -1;
+        if (group.equals(selectedGroup)) {
+            for (int index = 0; index < scenes.size(); index++) {
+                if (scenes.get(index).key.equals(selectedKey)) {
+                    current = index;
+                    break;
+                }
+            }
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (current < 0) {
+            current = 0;
+            selectedAt = now;
+        } else if (scenes.size() > 1 && now - selectedAt >= ROTATION_MS) {
+            current = (current + 1) % scenes.size();
+            selectedAt = now;
+        }
+        Scene selected = scenes.get(current);
+        selectedGroup = group;
+        selectedKey = selected.key;
+        if (!selected.key.equals(shownKey) || !selected.content.equals(shownContent)) {
+            replaceScene(selected.key, selected.content, selected.draw.get());
+        }
+    }
+
+    private void replaceScene(String key, String content, LinearLayout view) {
+        boolean changed = !key.equals(shownKey);
+        stage.removeAllViews();
+        stage.addView(view, new LinearLayout.LayoutParams(-1, -2));
+        if (changed) {
+            scroll.scrollTo(0, 0);
+            if (shownKey != null && ValueAnimator.areAnimatorsEnabled()) {
+                view.setAlpha(0f);
+                view.animate().alpha(1f).setDuration(220).start();
+            }
+        }
+        shownKey = key;
+        shownContent = content;
+    }
+
+    private LinearLayout card(String title, String detail, int accent, boolean highlighted) {
         LinearLayout box = column();
-        box.setPadding(dp(16), dp(14), dp(16), dp(14));
-        box.setBackground(highlighted ? background(0xFF22301E, 0xFF6F9047, 18)
-            : background(SURFACE, BORDER, 18));
-        box.addView(label(title, 16, highlighted ? ACCENT : TEXT, true));
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        int horizontal = dp(landscape ? 30 : 14);
+        int vertical = dp(landscape ? 28 : 26);
+        box.setPadding(horizontal, vertical, horizontal, vertical);
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[] {tint(SURFACE, accent, highlighted ? 0.13f : 0.07f), SURFACE});
+        surface.setStroke(dp(1), tint(BORDER, accent, highlighted ? 0.46f : 0.21f));
+        surface.setCornerRadius(dp(24));
+        box.setBackground(surface);
+        TextView titleView = label(title, landscape ? 30 : 24, accent, true);
+        titleView.setGravity(Gravity.CENTER);
+        box.addView(titleView);
         if (!detail.isEmpty()) subtitle(box, detail);
         return box;
     }
 
     private void subtitle(LinearLayout box, String detail) {
-        TextView subtitle = label(detail, 13, MUTED, false);
-        subtitle.setPadding(0, dp(5), 0, 0);
+        TextView subtitle = label(detail, 16, MUTED, false);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, dp(8), 0, 0);
         box.addView(subtitle);
     }
 
@@ -384,6 +473,14 @@ public final class MainActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private static int tint(int base, int accent, float amount) {
+        float remaining = 1 - amount;
+        return Color.rgb(
+            Math.round(Color.red(base) * remaining + Color.red(accent) * amount),
+            Math.round(Color.green(base) * remaining + Color.green(accent) * amount),
+            Math.round(Color.blue(base) * remaining + Color.blue(accent) * amount));
     }
 
     private static String value(JSONObject object, String key) {

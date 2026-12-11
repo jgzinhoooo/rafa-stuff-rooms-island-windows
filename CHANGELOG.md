@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.9
+- O app Android exibe uma atividade por vez em tela cheia e aceita o celular deitado. Abrir o app por USB oculta a ilha no Windows, que volta alguns segundos após a desconexão.
+- O teste do executável valida a interface e a comunicação por USB antes de carregar a bandeja e iniciar os processos em segundo plano.
+
 ## v2.0.8
 - Libera os objetos do Qt antes que o processo encerre e verifica a inicialização do executável antes de publicar o pacote.
 

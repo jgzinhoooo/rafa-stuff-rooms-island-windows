@@ -29,14 +29,14 @@ O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em al
 
 ## Island no Android por USB
 
-O app Android é compatível com Android 10 ou superior e requer o **Island 2.0.8** ou outra versão do Windows compatível com o protocolo 1. O app mantém a tela ligada enquanto o painel está aberto.
+O app Android é compatível com Android 10 ou superior. A ocultação automática requer o **Island 2.0.9** ou superior no Windows. O painel fica em tela cheia, em pé ou deitado, com a tela ligada enquanto está aberto.
 
 1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) no PC e habilite a depuração USB no celular.
-2. Baixe o `Island-Android.apk` na [release 2.0.8](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/tag/v2.0.8). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android.apk`.
-3. Execute `adb reverse tcp:8765 tcp:8765` no PC. Clique com o botão direito no ícone do Island na bandeja do Windows e ative **Modo celular (USB)**.
-4. Abra o app **Island** no celular. O painel acompanha os placares configurados no PC e exibe música, bateria, alertas e métricas de jogos.
+2. Baixe o `Island-Android.apk` na [página de downloads](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/latest). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android.apk`.
+3. Execute `adb reverse tcp:8765 tcp:8765` no PC e abra o **Island** nos dois dispositivos.
+4. A ilha desaparece do desktop quando o app conecta. No Android, o relógio aparece no repouso e dá lugar a uma atividade por vez, como um placar, alerta ou faixa tocando.
 
-Se reconectar o cabo, execute o comando `adb reverse` novamente. Para voltar a mostrar a ilha no desktop, desative **Modo celular (USB)** na bandeja. O painel pelo navegador também está disponível em `http://127.0.0.1:8765` no Android.
+Ao fechar o app ou desconectar o cabo, a ilha volta ao desktop em alguns segundos. Se reconectar o cabo, execute o comando `adb reverse` novamente. Para usar o painel pelo navegador, abra `http://127.0.0.1:8765` no Android e marque **Modo celular (USB) · manter ilha oculta** na bandeja do Windows.
 
 ## Verificação
 

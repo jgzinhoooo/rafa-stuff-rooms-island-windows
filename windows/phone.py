@@ -1,15 +1,18 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from time import monotonic
 
 
 PORT = 8765
 PROTOCOL = 1
+ANDROID_TIMEOUT = 5.0
 
 
 class PhoneServer(ThreadingHTTPServer):
     def __init__(self, page):
         self.page = page.read_bytes()
         self.snapshot = b'{}'
+        self.last_android_request = float('-inf')
         super().__init__(("127.0.0.1", PORT), PhoneHandler)
 
     def start(self):
@@ -19,6 +22,9 @@ class PhoneServer(ThreadingHTTPServer):
     def close(self):
         self.shutdown()
         self.server_close()
+
+    def android_connected(self):
+        return monotonic() - self.last_android_request < ANDROID_TIMEOUT
 
 
 class PhoneHandler(BaseHTTPRequestHandler):
@@ -40,6 +46,8 @@ class PhoneHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
+        if self.path == f"/api/v{PROTOCOL}/state" and self.headers.get("X-Island-Client") == "android":
+            self.server.last_android_request = monotonic()
 
     def log_message(self, *args):
         pass
