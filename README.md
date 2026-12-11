@@ -46,7 +46,7 @@ Ao fechar o app ou desconectar o cabo, a ilha volta ao desktop em alguns segundo
 
 ## Assistente com a sua API
 
-Com o **Island 2.2.0** no Windows e o **Android 1.3.1** ou superior conectados por USB, abra **Assistente** no celular. Informe o endpoint, o identificador do modelo e sua chave. Salve a configuração e envie uma mensagem para iniciar a conversa.
+Com o **Island 2.2.2** no Windows, clique com o botão direito no ícone perto do relógio e escolha **Configurar assistente**. Informe o endpoint, o identificador do modelo e a chave. Com o cabo conectado, abra **Assistente** no Android. O app **1.3.4** atualiza a configuração mesmo com a conversa aberta. Também é possível configurar pelo próprio Android.
 
 O assistente usa o formato Chat Completions. Use o modelo habilitado na sua conta e o endpoint apropriado ao provedor.
 
@@ -56,7 +56,7 @@ O assistente usa o formato Chat Completions. Use o modelo habilitado na sua cont
 | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
 | Outro provedor compatível | URL HTTPS fornecida por ele |
 
-A chave fica criptografada no perfil do Windows. O provedor recebe as mensagens quando você envia uma pergunta. Cada nova pergunta inclui as mensagens recentes da conversa.
+A chave fica criptografada no perfil do Windows. Quando a configuração é feita pelo PC, só o endpoint, o modelo e o status da chave são sincronizados com o Android. O provedor recebe as mensagens quando você envia uma pergunta. Cada nova pergunta inclui as mensagens recentes da conversa.
 
 Para falar com o assistente, ative a escuta no app e permita o uso do microfone. Diga **Island**, seguido da pergunta, ou diga a pergunta logo após o app reconhecer o nome. A escuta pausa quando o app sai da tela. O serviço de voz do Android pode precisar de internet. O Island envia o texto reconhecido ao provedor da IA.
 
@@ -69,4 +69,5 @@ Para compilar o Android no Windows, use um JDK, o Android SDK Platform 35 e o Bu
 ## Notas do Projeto / Roadmap
 
 - **Outras competições**: suporte planejado para expandir os alertas e placares para outras competições e ligas esportivas além das atuais.
+- **Bluetooth**: opção futura. O modo requer pareamento autenticado entre os aparelhos e um canal criptografado para comandos e respostas. A chave da API fica no Windows.
 

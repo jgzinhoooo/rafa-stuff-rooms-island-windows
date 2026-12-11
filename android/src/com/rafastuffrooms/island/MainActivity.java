@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
     private static final int GAMING = 0xFF8EDCFF;
     private static final long ROTATION_MS = 12_000;
     private static final long MEDIA_GAP_GRACE_MS = 2200;
+    private static final long ASSISTANT_SETTINGS_REFRESH_MS = 2500;
     private static final Locale BRAZIL = new Locale("pt", "BR");
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -107,6 +108,7 @@ public final class MainActivity extends Activity {
     private ExecutorService controls;
     private ExecutorService crestRequests;
     private ExecutorService assistantRequests;
+    private ExecutorService assistantSettingsRequests;
     private int session;
     private boolean landscape;
     private String shownKey;
@@ -137,6 +139,9 @@ public final class MainActivity extends Activity {
     private AssistantSession assistantSession = new AssistantSession();
     private AssistantPanel assistantPanel;
     private boolean assistantBusy;
+    private boolean assistantSettingsInFlight;
+    private long nextAssistantSettingsAt;
+    private int assistantSettingsRevision;
     private String pendingAssistantMessage;
     private String pendingVoiceQuery;
     private IslandVoice voice;
@@ -188,6 +193,7 @@ public final class MainActivity extends Activity {
         controls = Executors.newSingleThreadExecutor();
         crestRequests = Executors.newFixedThreadPool(2);
         assistantRequests = Executors.newSingleThreadExecutor();
+        assistantSettingsRequests = Executors.newSingleThreadExecutor();
         polling.scheduleWithFixedDelay(() -> refresh(currentSession), 0, 1, TimeUnit.SECONDS);
     }
 
@@ -195,6 +201,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         resumed = true;
         syncVoice();
+        syncAssistantSettings(true);
     }
 
     @Override protected void onPause() {
@@ -209,8 +216,10 @@ public final class MainActivity extends Activity {
         controls.shutdownNow();
         crestRequests.shutdownNow();
         assistantRequests.shutdownNow();
+        assistantSettingsRequests.shutdownNow();
         assistantBusy = false;
-        latestPcState = null;
+        assistantSettingsInFlight = false;
+        markAssistantDisconnected();
         if (assistantPanel != null) {
             refreshAssistantMessages();
             assistantPanel.setBusy(false);
@@ -449,8 +458,12 @@ public final class MainActivity extends Activity {
                 observedMusic = currentMusic;
                 latestPcState = state;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
-                if (assistantPanel == null) render(state, currentMusic, musicEntrance);
-                else if (!connected && !assistantBusy) loadAssistantSettings();
+                if (assistantPanel == null) {
+                    render(state, currentMusic, musicEntrance);
+                } else {
+                    assistantPanel.setConnectionAvailable(true);
+                    syncAssistantSettings(!connected);
+                }
             });
         } catch (IOException | org.json.JSONException error) {
             offline(currentSession, false);
@@ -504,14 +517,11 @@ public final class MainActivity extends Activity {
         }
         if (pendingAssistantMessage != null) assistantPanel.addMessage("user", pendingAssistantMessage);
         assistantPanel.setBusy(assistantBusy);
+        assistantPanel.setConnectionAvailable(latestPcState != null);
         assistantPanel.setVoiceStatus(assistantSession.voiceEnabled ? voiceStatus : "");
         screens.addView(assistantPanel, new FrameLayout.LayoutParams(-1, -1));
         dashboard.setVisibility(View.GONE);
-        if (latestPcState == null) {
-            showAssistantError("Conecte o celular por USB para usar o assistente.");
-        } else if (!assistantBusy) {
-            loadAssistantSettings();
-        }
+        syncAssistantSettings(true);
     }
 
     private void toggleVoice() {
@@ -669,17 +679,57 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void loadAssistantSettings() {
-        requestAssistant("/assistant/settings", null, response -> {
-            applyAssistantSettings(response);
-            if (assistantPanel != null && assistantSession.endpoint.isEmpty()) assistantPanel.showSettings();
-        }, this::showAssistantError);
+    private void syncAssistantSettings(boolean force) {
+        if (!resumed || latestPcState == null || assistantPanel == null || assistantBusy
+            || assistantSettingsInFlight || assistantSettingsRequests == null || assistantSettingsRequests.isShutdown()) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (!force && now < nextAssistantSettingsAt) return;
+        nextAssistantSettingsAt = now + ASSISTANT_SETTINGS_REFRESH_MS;
+        assistantSettingsInFlight = true;
+        int currentSession = session;
+        int revision = assistantSettingsRevision;
+        AssistantPanel requestingPanel = assistantPanel;
+        assistantSettingsRequests.execute(() -> {
+            JSONObject settings = null;
+            try {
+                settings = exchangeAssistant("/assistant/settings", null);
+            } catch (IOException | org.json.JSONException | AssistantFailure ignored) {
+                // Passive refresh should leave drafts and errors from requests alone.
+            }
+            JSONObject response = settings;
+            ui.post(() -> {
+                if (currentSession != session) return;
+                assistantSettingsInFlight = false;
+                if (response != null && resumed && latestPcState != null && assistantPanel == requestingPanel
+                    && !assistantBusy && revision == assistantSettingsRevision) {
+                    applyAssistantSettings(response);
+                }
+            });
+        });
+    }
+
+    private void markAssistantDisconnected() {
+        if (latestPcState == null && !assistantSession.hasKey) return;
+        if (latestPcState != null) assistantSettingsRevision++;
+        latestPcState = null;
+        assistantSession.hasKey = false;
+        if (assistantPanel != null) {
+            assistantPanel.setConnectionAvailable(false);
+            setAssistantConfiguration();
+        }
     }
 
     private void applyAssistantSettings(JSONObject response) {
-        assistantSession.endpoint = value(response, "endpoint");
-        assistantSession.model = value(response, "model");
-        assistantSession.hasKey = response.optBoolean("hasKey");
+        String endpoint = value(response, "endpoint");
+        String model = value(response, "model");
+        boolean hasKey = response.optBoolean("hasKey");
+        if (endpoint.equals(assistantSession.endpoint) && model.equals(assistantSession.model)
+            && hasKey == assistantSession.hasKey) return;
+        assistantSession.endpoint = endpoint;
+        assistantSession.model = model;
+        assistantSession.hasKey = hasKey;
         setAssistantConfiguration();
     }
 
@@ -696,6 +746,7 @@ public final class MainActivity extends Activity {
         try {
             JSONObject settings = new JSONObject().put("endpoint", endpoint).put("model", model);
             if (!key.isEmpty()) settings.put("apiKey", key);
+            assistantSettingsRevision++;
             requestAssistant("/assistant/settings", settings, response -> {
                 applyAssistantSettings(response);
                 if (assistantPanel != null) assistantPanel.showChat();
@@ -713,12 +764,9 @@ public final class MainActivity extends Activity {
             if (assistantPanel != null) assistantPanel.setDraft(text);
             return;
         }
-        if (assistantSession.endpoint.isEmpty() || assistantSession.model.isEmpty()) {
-            if (assistantPanel != null) {
-                assistantPanel.setDraft(text);
-                assistantPanel.showSettings();
-            }
-            showAssistantError("Configure um provedor e um modelo antes de conversar.");
+        if (!assistantSession.hasKey || assistantSession.endpoint.isEmpty() || assistantSession.model.isEmpty()) {
+            if (assistantPanel != null) assistantPanel.setDraft(text);
+            showAssistantError("Configure o provedor, o modelo e a chave no Island do Windows ou aqui no celular.");
             return;
         }
         if (text.length() > 4000) {
@@ -838,7 +886,7 @@ public final class MainActivity extends Activity {
     private static JSONObject exchangeAssistant(String path, JSONObject body)
         throws IOException, org.json.JSONException, AssistantFailure {
         HttpURLConnection request = openRequest(API + path);
-        request.setReadTimeout(32_000);
+        if (body != null) request.setReadTimeout(32_000);
         try {
             if (body != null) {
                 byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
@@ -872,17 +920,13 @@ public final class MainActivity extends Activity {
     private void offline(int currentSession, boolean incompatible) {
         ui.post(() -> {
             if (currentSession != session) return;
-            boolean wasConnected = latestPcState != null;
-            latestPcState = null;
+            markAssistantDisconnected();
             if (incompatible) {
                 showStatus("Versão incompatível", OFFLINE);
             } else {
                 showStatus("Aguardando o Island", OFFLINE);
             }
             if (assistantPanel == null) showIdle();
-            else if (wasConnected && !assistantBusy) {
-                assistantPanel.setError("Conexão USB com o Island interrompida.");
-            }
         });
     }
 

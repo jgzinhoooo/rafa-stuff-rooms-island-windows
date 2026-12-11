@@ -26,6 +26,7 @@ from shiboken6 import delete as delete_qt
 
 from apps import discover_apps
 from assistant import Assistant
+from assistant_ui import AssistantDialog
 from phone import PhoneServer
 from telemetry import sample_gaming
 from config import (
@@ -862,6 +863,8 @@ def main():
     app.setWindowIcon(app_icon)
     tray = QSystemTrayIcon(app_icon)
     menu = QMenu()
+    assistant = Assistant(APP_DIR)
+    assistant_dialog = AssistantDialog(assistant)
     phone_action = menu.addAction("Modo celular (USB) · manter ilha oculta")
     phone_action.setCheckable(True)
     phone_timer = QTimer()
@@ -887,7 +890,7 @@ def main():
         nonlocal phone
         if phone is None:
             try:
-                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, Assistant(APP_DIR))
+                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, assistant)
             except OSError as exc:
                 return str(exc)
             sync_phone()
@@ -913,6 +916,7 @@ def main():
     ver_action.setEnabled(False)
     menu.addSeparator()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
+    menu.addAction("Configurar assistente", assistant_dialog.show_settings)
     menu.addAction("Logs de atualização", lambda: bridge.act("logs", ""))
 
     startup_action = menu.addAction("Iniciar com o Windows")

@@ -57,6 +57,7 @@ final class AssistantPanel extends LinearLayout {
     private ScrollView conversation;
     private LinearLayout messages;
     private TextView guide;
+    private TextView setupStatus;
     private TextView voiceStatus;
     private LinearLayout waiting;
     private EditText input;
@@ -68,6 +69,8 @@ final class AssistantPanel extends LinearLayout {
     private boolean busy;
     private boolean settingsVisible;
     private boolean hasKey;
+    private boolean configured;
+    private boolean connected;
     private String savedEndpoint = OPENAI;
     private String savedModel = "";
 
@@ -204,6 +207,11 @@ final class AssistantPanel extends LinearLayout {
         waiting.addView(waitLabel, waitSize);
         chat.addView(waiting, width(LayoutParams.MATCH_PARENT));
 
+        setupStatus = text("", 13, MUTED, false);
+        setupStatus.setPadding(dp(4), dp(4), dp(4), dp(7));
+        setupStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        chat.addView(setupStatus, width(LayoutParams.MATCH_PARENT));
+
         voiceStatus = text("", 13, LAVENDER, true);
         voiceStatus.setVisibility(GONE);
         voiceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -332,16 +340,30 @@ final class AssistantPanel extends LinearLayout {
     }
 
     void setConfiguration(String endpoint, String model, boolean hasKey) {
+        boolean keepDraft = settingsVisible && (!savedEndpoint.contentEquals(this.endpoint.getText())
+            || !savedModel.contentEquals(this.model.getText()) || key.length() > 0);
         savedEndpoint = endpoint == null || endpoint.isEmpty() ? OPENAI : endpoint;
         savedModel = model == null ? "" : model;
         this.hasKey = hasKey;
-        this.endpoint.setText(savedEndpoint);
-        this.model.setText(savedModel);
-        key.setText("");
+        configured = hasKey && endpoint != null && !endpoint.isEmpty() && !savedModel.isEmpty();
+        if (!keepDraft) {
+            if (!savedEndpoint.contentEquals(this.endpoint.getText())) this.endpoint.setText(savedEndpoint);
+            if (!savedModel.contentEquals(this.model.getText())) this.model.setText(savedModel);
+        }
         updateKeyHint();
+        syncSetupStatus();
+        syncSend();
+    }
+
+    void setConnectionAvailable(boolean value) {
+        if (connected == value) return;
+        connected = value;
+        syncSetupStatus();
+        syncSend();
     }
 
     void showSettings() {
+        if (settingsVisible) return;
         hideKeyboard();
         settingsVisible = true;
         settings.setVisibility(VISIBLE);
@@ -421,7 +443,7 @@ final class AssistantPanel extends LinearLayout {
 
     private void submit() {
         String message = value(input);
-        if (busy || message.isEmpty()) return;
+        if (!canSend()) return;
         input.setText("");
         hideKeyboard();
         setError("");
@@ -429,9 +451,20 @@ final class AssistantPanel extends LinearLayout {
     }
 
     private void syncSend() {
-        boolean enabled = !busy && !value(input).isEmpty();
+        boolean enabled = canSend();
         send.setEnabled(enabled);
         send.setAlpha(enabled ? 1f : .55f);
+    }
+
+    private boolean canSend() {
+        return connected && configured && !busy && !value(input).isEmpty();
+    }
+
+    private void syncSetupStatus() {
+        String notice = !connected ? "Conecte o Island no Windows pelo USB."
+            : !configured ? "Configure o assistente no Island do Windows ou aqui no celular." : "";
+        if (!notice.contentEquals(setupStatus.getText())) setupStatus.setText(notice);
+        setupStatus.setVisibility(notice.isEmpty() ? GONE : VISIBLE);
     }
 
     private void updateKeyHint() {

@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.2.2
+- **Configurar assistente** na bandeja do Windows permite salvar o endpoint, o modelo e a chave no PC.
+- **Android 1.3.4** atualiza o status e o modelo pelo USB enquanto o assistente está aberto. A chave fica protegida no perfil do Windows.
+
 ## v2.2.1
 - **Android 1.3.3** mantém o player na tela enquanto o Windows envia uma faixa, inclusive durante a pausa. Na entrada, a capa aparece sozinha, desliza pro lado do título e dá lugar ao painel completo.
 - O menu **Atualizações** na bandeja do Windows oferece a busca de versões e mostra a porcentagem e a etapa do download e instalação mesmo no modo celular.
