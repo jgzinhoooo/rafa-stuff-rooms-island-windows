@@ -141,6 +141,7 @@ public final class MainActivity extends Activity {
     private AssistantPanel assistantPanel;
     private boolean assistantBusy;
     private boolean assistantSettingsInFlight;
+    private boolean assistantSettingsKnown;
     private long nextAssistantSettingsAt;
     private int assistantSettingsRevision;
     private String pendingAssistantMessage;
@@ -646,9 +647,10 @@ public final class MainActivity extends Activity {
     private void onVoiceRequest(String text) {
         if (!resumed || !assistantSession.voiceEnabled || pendingAssistantMessage != null) return;
         openAssistant();
-        if (assistantBusy) {
+        if (assistantBusy || (latestPcState != null && !assistantSettingsKnown)) {
             pendingVoiceQuery = text;
             syncVoice();
+            syncAssistantSettings(true);
         } else {
             sendAssistantMessage(text);
         }
@@ -724,15 +726,22 @@ public final class MainActivity extends Activity {
             ui.post(() -> {
                 if (currentSession != session) return;
                 assistantSettingsInFlight = false;
-                if (response != null && resumed && latestPcState != null && assistantPanel == requestingPanel
-                    && !assistantBusy && revision == assistantSettingsRevision) {
+                if (!resumed || latestPcState == null || assistantPanel != requestingPanel
+                    || assistantBusy || revision != assistantSettingsRevision) return;
+                if (response != null) {
+                    assistantSettingsKnown = true;
                     applyAssistantSettings(response);
+                    sendPendingVoiceQuery();
+                } else if (!assistantSettingsKnown && pendingVoiceQuery != null) {
+                    restorePendingVoiceQuery();
+                    showAssistantError("Não foi possível ler a configuração do assistente no Windows.");
                 }
             });
         });
     }
 
     private void markAssistantDisconnected() {
+        assistantSettingsKnown = false;
         if (latestPcState == null && !assistantSession.hasKey) return;
         if (latestPcState != null) assistantSettingsRevision++;
         latestPcState = null;
@@ -770,6 +779,7 @@ public final class MainActivity extends Activity {
             if (!key.isEmpty()) settings.put("apiKey", key);
             assistantSettingsRevision++;
             requestAssistant("/assistant/settings", settings, response -> {
+                assistantSettingsKnown = true;
                 applyAssistantSettings(response);
                 if (assistantPanel != null) assistantPanel.showChat();
             }, this::showAssistantError);
@@ -950,7 +960,12 @@ public final class MainActivity extends Activity {
             } else {
                 showStatus("Aguardando o Island", OFFLINE);
             }
-            if (assistantPanel == null) showIdle();
+            if (assistantPanel == null) {
+                showIdle();
+            } else if (pendingVoiceQuery != null) {
+                restorePendingVoiceQuery();
+                showAssistantError("A conexão USB caiu antes que o pedido por voz fosse enviado.");
+            }
         });
     }
 

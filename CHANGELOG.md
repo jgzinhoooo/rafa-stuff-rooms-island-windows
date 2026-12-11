@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.3.6
+- O modo de voz tenta o reconhecimento padrão do Android quando o reconhecimento offline falha.
+- O Assistente aguarda a configuração do Windows antes de enviar a primeira pergunta reconhecida pela voz.
+
 ## Android v1.3.5
 - Novo painel Gaming em tela cheia, com o nome do jogo detectado, barras de CPU, GPU e RAM e, quando disponíveis, FPS do compositor e frequência do monitor.
 - Com uma faixa e um jogo ativos, os botões Gaming e Música permitem alternar as telas sem interromper a reprodução.

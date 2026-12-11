@@ -34,7 +34,7 @@ O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em al
 O app Android é compatível com Android 10 ou superior. A ocultação automática requer o **Island 2.0.9** ou superior no Windows. O painel fica em tela cheia, em pé ou deitado, com a tela ligada enquanto está aberto.
 
 1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) no PC e habilite a depuração USB no celular.
-2. Baixe o [APK do Android 1.3.5](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/download/v2.2.2/Island-Android-1.3.5.apk). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android-1.3.5.apk`.
+2. Baixe o [APK do Android 1.3.6](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/download/v2.2.2/Island-Android-1.3.6.apk). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android-1.3.6.apk`.
 3. Execute `adb reverse tcp:8765 tcp:8765` no PC e abra o **Island** nos dois dispositivos.
 4. A ilha desaparece do desktop quando o app conecta. No Android, a tela de repouso mostra relógio, data e bateria do celular sobre o papel de parede. O relógio dá lugar a uma atividade por vez, como um placar, alerta ou faixa tocando.
 
