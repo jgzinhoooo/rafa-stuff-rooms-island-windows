@@ -74,6 +74,8 @@ import java.util.function.Supplier;
 public final class MainActivity extends Activity {
     private static final int PROTOCOL = 1;
     private static final int VOICE_PERMISSION = 36;
+    private static final String SELECTED_GAME_KEY = "selectedGame";
+    private static final String GAME_VIEW_KEY = "selectedGameGaming";
     private static final String ORIGIN = "http://127.0.0.1:8765";
     private static final String API = "/api/v" + PROTOCOL;
     private static final int SURFACE = 0xDF101229;
@@ -155,6 +157,7 @@ public final class MainActivity extends Activity {
     private MusicPanel musicPanel;
     private GamingPanel gamingPanel;
     private String selectedGame;
+    private boolean selectedGameGaming;
     private JSONObject gamingCapabilities;
     private boolean gamingSettingsInFlight;
     private boolean gamingActionPending;
@@ -187,6 +190,10 @@ public final class MainActivity extends Activity {
         connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof AssistantSession) assistantSession = (AssistantSession) retained;
+        if (saved != null) {
+            selectedGame = saved.getString(SELECTED_GAME_KEY);
+            selectedGameGaming = saved.getBoolean(GAME_VIEW_KEY);
+        }
         createDashboard();
         voice = new IslandVoice(this, new IslandVoice.Callback() {
             @Override public void onRequest(String text) { onVoiceRequest(text); }
@@ -260,6 +267,14 @@ public final class MainActivity extends Activity {
 
     @Override public Object onRetainNonConfigurationInstance() {
         return assistantSession;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (selectedGame != null) {
+            outState.putString(SELECTED_GAME_KEY, selectedGame);
+            outState.putBoolean(GAME_VIEW_KEY, selectedGameGaming);
+        }
     }
 
     @Override public void onBackPressed() {
@@ -1021,7 +1036,7 @@ public final class MainActivity extends Activity {
     private void render(JSONObject state, JSONObject music, boolean musicEntrance) {
         JSONObject gaming = state.optJSONObject("gaming");
         boolean activeGame = isGameActive(gaming);
-        boolean viewingGaming = activeGame && selectedGame != null;
+        boolean viewingGaming = activeGame && showGamingInsteadOfMusic(music);
         updateGamingEntry(activeGame && music != null, viewingGaming);
         if (viewingGaming) {
             showScenes("jogo", Collections.singletonList(gamingScene(gaming)));
@@ -1068,7 +1083,6 @@ public final class MainActivity extends Activity {
         }
 
         List<Scene> activity = new ArrayList<>();
-        if (activeGame) activity.add(gamingScene(gaming));
         JSONArray devices = state.optJSONArray("devices");
         if (devices != null) {
             for (int index = 0; index < devices.length(); index++) {
@@ -1094,6 +1108,11 @@ public final class MainActivity extends Activity {
         return gaming != null && gaming.optBoolean("active");
     }
 
+    private boolean showGamingInsteadOfMusic(JSONObject music) {
+        if (music == null) return true;
+        return selectedGame != null ? selectedGameGaming : !music.optBoolean("playing");
+    }
+
     private void updateGamingEntry(boolean available, boolean viewingGaming) {
         gamingEntry.setVisibility(available ? View.VISIBLE : View.GONE);
         if (!available) return;
@@ -1107,7 +1126,8 @@ public final class MainActivity extends Activity {
         if (assistantPanel != null || latestPcState == null || observedMusic == null) return;
         JSONObject gaming = latestPcState.optJSONObject("gaming");
         if (!isGameActive(gaming)) return;
-        selectedGame = selectedGame == null ? value(gaming, "game") : null;
+        selectedGame = value(gaming, "game");
+        selectedGameGaming = !"jogo".equals(shownKey);
         render(latestPcState, observedMusic, false);
     }
 

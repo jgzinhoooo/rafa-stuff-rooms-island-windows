@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.4.1
+- O Gaming aparece automaticamente quando o PC detecta um jogo e a música está pausada ou ausente. Com música tocando, o botão Gaming alterna entre as telas.
+- A tela escolhida manualmente fica ativa durante o mesmo jogo, inclusive ao girar o celular.
+
 ## v2.3.0
 - **Android 1.4.0** com Controles rápidos para sete jogos de PC, acesso ao modo do Lenovo LOQ e botões para overlay, gravação e captura pela Xbox Game Bar.
 - O Island muda o perfil térmico quando o firmware e o Windows permitem. Quando o acesso direto estiver indisponível, o botão pode abrir o Lenovo Vantage.
