@@ -16,6 +16,7 @@ MEDIA_PATH = f"/api/v{PROTOCOL}/media"
 MEDIA_ACTIONS = {"playPause", "previous", "next", "seek", "repeat"}
 ASSISTANT_PATH = f"/api/v{PROTOCOL}/assistant"
 ASSISTANT_SETTINGS = f"{ASSISTANT_PATH}/settings"
+GAMING_PATH = f"/api/v{PROTOCOL}/gaming"
 MAX_ASSISTANT_BODY = 192 * 1024
 CREST_PATH = re.compile(rf"/api/v{PROTOCOL}/football/crest\?id=([0-9]{{1,8}})")
 MAX_CREST_SIZE = 1024 * 1024
@@ -46,13 +47,14 @@ def _crest_png(directory, team_id):
 class PhoneServer(ThreadingHTTPServer):
     allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
 
-    def __init__(self, page, on_media_command=None, assistant=None):
+    def __init__(self, page, on_media_command=None, assistant=None, gaming=None):
         self.page = page.read_bytes()
         self.crest_directory = page.with_name("crests")
         self.snapshot = b'{}'
         self.artwork = None
         self.on_media_command = on_media_command
         self.assistant = assistant
+        self.gaming = gaming
         self.last_android_request = float('-inf')
         super().__init__(("127.0.0.1", PORT), PhoneHandler)
 
@@ -79,6 +81,9 @@ class PhoneHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in (ASSISTANT_PATH, ASSISTANT_SETTINGS):
             self._assistant_request()
+            return
+        if self.path == GAMING_PATH:
+            self._gaming_request()
             return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}":
             self.send_error(403)
@@ -122,6 +127,9 @@ class PhoneHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path in (ASSISTANT_PATH, ASSISTANT_SETTINGS):
             self._assistant_request()
+            return
+        if self.path == GAMING_PATH:
+            self._gaming_request()
             return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
             self.send_error(403)
@@ -190,6 +198,23 @@ class PhoneHandler(BaseHTTPRequestHandler):
                 status, body = (
                     assistant.configure(payload) if self.path == ASSISTANT_SETTINGS else assistant.chat(payload)
                 )
+        self._respond(status, json.dumps(body, ensure_ascii=True).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _gaming_request(self):
+        gaming = self.server.gaming
+        if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
+            status, body = 403, {"error": "Abra o app Island para acessar os controles de jogo."}
+        elif gaming is None:
+            status, body = 503, {"error": "Os controles de jogo estão indisponíveis no Windows."}
+        elif self.command == "GET":
+            status, body = gaming.status()
+        else:
+            try:
+                payload = self._read_json(1024)
+            except (ValueError, TimeoutError, RecursionError):
+                status, body = 400, {"error": "A ação de jogo está em um formato inválido."}
+            else:
+                status, body = gaming.action(payload)
         self._respond(status, json.dumps(body, ensure_ascii=True).encode("utf-8"), "application/json; charset=utf-8")
 
     def _respond(self, status, body=b'', content_type="application/json"):

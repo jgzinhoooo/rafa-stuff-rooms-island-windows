@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
     private static final long ROTATION_MS = 12_000;
     private static final long MEDIA_GAP_GRACE_MS = 2200;
     private static final long ASSISTANT_SETTINGS_REFRESH_MS = 2500;
+    private static final long GAMING_CONTROLS_REFRESH_MS = 5000;
     private static final Locale BRAZIL = new Locale("pt", "BR");
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -106,6 +107,7 @@ public final class MainActivity extends Activity {
 
     private ScheduledExecutorService polling;
     private ExecutorService controls;
+    private ExecutorService gamingRequests;
     private ExecutorService crestRequests;
     private ExecutorService assistantRequests;
     private ExecutorService assistantSettingsRequests;
@@ -153,6 +155,14 @@ public final class MainActivity extends Activity {
     private MusicPanel musicPanel;
     private GamingPanel gamingPanel;
     private String selectedGame;
+    private JSONObject gamingCapabilities;
+    private boolean gamingSettingsInFlight;
+    private boolean gamingActionPending;
+    private long nextGamingSettingsAt;
+    private final GamingPanel.Host gamingHost = new GamingPanel.Host() {
+        @Override public void openQuickControls() { showGameControls(); }
+        @Override public void runAction(String action) { runGamingAction(action); }
+    };
     private FootballPanel footballPanel;
     private String footballContent;
     private String homeCrestPath = "";
@@ -195,6 +205,7 @@ public final class MainActivity extends Activity {
         int currentSession = ++session;
         polling = Executors.newSingleThreadScheduledExecutor();
         controls = Executors.newSingleThreadExecutor();
+        gamingRequests = Executors.newSingleThreadExecutor();
         crestRequests = Executors.newFixedThreadPool(2);
         assistantRequests = Executors.newSingleThreadExecutor();
         assistantSettingsRequests = Executors.newSingleThreadExecutor();
@@ -218,11 +229,16 @@ public final class MainActivity extends Activity {
         session++;
         polling.shutdownNow();
         controls.shutdownNow();
+        gamingRequests.shutdownNow();
         crestRequests.shutdownNow();
         assistantRequests.shutdownNow();
         assistantSettingsRequests.shutdownNow();
         assistantBusy = false;
         assistantSettingsInFlight = false;
+        gamingSettingsInFlight = false;
+        gamingActionPending = false;
+        gamingCapabilities = null;
+        nextGamingSettingsAt = 0;
         markAssistantDisconnected();
         if (assistantPanel != null) {
             refreshAssistantMessages();
@@ -599,10 +615,16 @@ public final class MainActivity extends Activity {
             case LISTENING:
                 voiceStatus = "Escutando por Island";
                 break;
-            case WAITING_FOR_REQUEST:
+            case WAKE_DETECTED:
                 if (!resumed) return;
-                voiceStatus = "Ouvindo seu pedido…";
+                voiceStatus = "Preparando o microfone…";
                 openAssistant();
+                break;
+            case WAITING_FOR_REQUEST:
+                voiceStatus = "Ouvindo seu pedido…";
+                break;
+            case FOLLOWUP_EXPIRED:
+                voiceStatus = "Não ouvi o pedido. Diga Island e tente novamente.";
                 break;
             case UNAVAILABLE:
                 voiceStatus = "Reconhecimento de voz indisponível";
@@ -624,6 +646,8 @@ public final class MainActivity extends Activity {
         if (enabled) {
             switch (voiceState) {
                 case LISTENING:
+                case WAKE_DETECTED:
+                case FOLLOWUP_EXPIRED:
                 case WAITING_FOR_REQUEST:
                     label = "Ouvindo";
                     break;
@@ -954,6 +978,8 @@ public final class MainActivity extends Activity {
             if (currentSession != session) return;
             markAssistantDisconnected();
             selectedGame = null;
+            gamingCapabilities = null;
+            nextGamingSettingsAt = 0;
             gamingEntry.setVisibility(View.GONE);
             if (incompatible) {
                 showStatus("Versão incompatível", OFFLINE);
@@ -1088,8 +1114,194 @@ public final class MainActivity extends Activity {
     private Scene gamingScene(JSONObject gaming) {
         return new Scene("jogo", "", () -> {
             gamingPanel = new GamingPanel(this, landscape, gaming);
+            gamingPanel.setControls(gamingCapabilities, gamingHost);
+            nextGamingSettingsAt = 0;
             return gamingPanel;
-        }, () -> gamingPanel.setGaming(gaming));
+        }, () -> {
+            gamingPanel.setGaming(gaming);
+            syncGamingControls();
+        });
+    }
+
+    private void showGameControls() {
+        JSONObject gaming = latestPcState == null ? null : latestPcState.optJSONObject("gaming");
+        if (!isGameActive(gaming)) {
+            gamingFeedback("Nenhum jogo ativo no Windows.");
+            return;
+        }
+        String name = value(gaming, "game");
+        List<GameControls.Entry> entries = GameControls.forGame(name);
+        StringBuilder layout = new StringBuilder();
+        if (entries.isEmpty()) {
+            layout.append("Ainda não há um guia de controles para este jogo.");
+        } else {
+            layout.append("Atalhos padrão de teclado e mouse. Você pode alterá-los no jogo.");
+            for (GameControls.Entry entry : entries) {
+                layout.append("\n\n").append(entry.action).append("  ·  ").append(entry.keys);
+            }
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(name.isEmpty() ? "Controles do jogo" : "Controles · " + name)
+            .setMessage(layout.toString())
+            .setPositiveButton("Fechar", null)
+            .show();
+    }
+
+    private void syncGamingControls() {
+        if (!resumed || latestPcState == null || gamingPanel == null || assistantPanel != null
+            || gamingSettingsInFlight || gamingActionPending || gamingRequests == null || gamingRequests.isShutdown()) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        if (now < nextGamingSettingsAt) return;
+        nextGamingSettingsAt = now + GAMING_CONTROLS_REFRESH_MS;
+        gamingSettingsInFlight = true;
+        int currentSession = session;
+        GamingPanel requestingPanel = gamingPanel;
+        gamingRequests.execute(() -> {
+            JSONObject reply = null;
+            try {
+                reply = exchangeGaming(null);
+            } catch (IOException | org.json.JSONException ignored) {
+                // A missing or temporarily unavailable endpoint leaves the guide usable.
+            }
+            JSONObject response = reply;
+            ui.post(() -> {
+                if (currentSession != session) return;
+                gamingSettingsInFlight = false;
+                if (gamingPanel != requestingPanel || latestPcState == null || gamingActionPending) return;
+                if (response != null && !response.has("error")) {
+                    gamingCapabilities = response;
+                    gamingPanel.setControls(gamingCapabilities, gamingHost);
+                }
+            });
+        });
+    }
+
+    private void runGamingAction(String action) {
+        if ("thermal".equals(action)) {
+            showThermalModes();
+        } else if ("vantage".equals(action)) {
+            JSONObject thermal = gamingCapabilities == null ? null : gamingCapabilities.optJSONObject("thermal");
+            if (thermal == null || !thermal.optBoolean("vantageAvailable")) {
+                gamingFeedback("O Lenovo Vantage não está disponível no Windows.");
+                return;
+            }
+            sendGamingAction(action, null);
+        } else if ("overlay".equals(action) || "record".equals(action) || "capture".equals(action)) {
+            JSONObject gameBar = gamingCapabilities == null ? null : gamingCapabilities.optJSONObject("gameBar");
+            if (gameBar == null || !gameBar.optBoolean("available")) {
+                gamingFeedback("A Xbox Game Bar não está disponível no Windows.");
+                return;
+            }
+            if (!"overlay".equals(action) && !gameBar.optBoolean("captureAvailable", true)) {
+                gamingFeedback("A gravação e as capturas estão desativadas no Windows.");
+                return;
+            }
+            sendGamingAction(action, null);
+        }
+    }
+
+    private void showThermalModes() {
+        JSONObject thermal = gamingCapabilities == null ? null : gamingCapabilities.optJSONObject("thermal");
+        JSONArray modes = thermal == null ? null : thermal.optJSONArray("modes");
+        if (modes == null || !thermal.optBoolean("available")) {
+            String reason = value(thermal, "reason");
+            gamingFeedback(reason.isEmpty() ? "O Windows não informou modos térmicos disponíveis." : reason);
+            return;
+        }
+        List<String> options = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (int index = 0; index < modes.length(); index++) {
+            String mode = modes.optString(index);
+            String label = thermalModeLabel(mode);
+            if (label.isEmpty() || options.contains(mode)) continue;
+            options.add(mode);
+            labels.add(label);
+        }
+        if (options.isEmpty()) {
+            gamingFeedback("O Windows não informou modos térmicos disponíveis.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("Modo térmico do Lenovo LOQ")
+            .setSingleChoiceItems(labels.toArray(new String[0]), options.indexOf(value(thermal, "mode")), (dialog, which) -> {
+                dialog.dismiss();
+                sendGamingAction("thermal", options.get(which));
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private static String thermalModeLabel(String mode) {
+        switch (mode) {
+            case "quiet": return "Silencioso";
+            case "balanced": return "Equilibrado";
+            case "performance": return "Desempenho";
+            default: return "";
+        }
+    }
+
+    private void sendGamingAction(String action, String mode) {
+        JSONObject gaming = latestPcState == null ? null : latestPcState.optJSONObject("gaming");
+        if (!resumed || !isGameActive(gaming) || gamingRequests == null || gamingRequests.isShutdown()) {
+            gamingFeedback("Conecte o Island no Windows e mantenha o jogo aberto.");
+            return;
+        }
+        if (gamingActionPending) {
+            gamingFeedback("Aguarde o comando anterior.");
+            return;
+        }
+        gamingActionPending = true;
+        int currentSession = session;
+        gamingRequests.execute(() -> {
+            String result;
+            try {
+                JSONObject body = new JSONObject().put("action", action);
+                if (mode != null) body.put("mode", mode);
+                JSONObject response = exchangeGaming(body);
+                result = value(response, "error");
+                if (result.isEmpty()) result = value(response, "message");
+                if (result.isEmpty()) result = "O Windows não confirmou o envio do comando.";
+            } catch (IOException | org.json.JSONException error) {
+                result = "O Island no Windows não respondeu ao comando.";
+            }
+            String feedback = result;
+            ui.post(() -> {
+                if (currentSession != session) return;
+                gamingActionPending = false;
+                if (mode != null) nextGamingSettingsAt = 0;
+                gamingFeedback(feedback);
+            });
+        });
+    }
+
+    private static JSONObject exchangeGaming(JSONObject body) throws IOException, org.json.JSONException {
+        HttpURLConnection request = openRequest(API + "/gaming");
+        try {
+            if (body != null) {
+                request.setReadTimeout(8000);
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                request.setRequestMethod("POST");
+                request.setRequestProperty("Content-Type", "application/json");
+                request.setDoOutput(true);
+                request.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream output = request.getOutputStream()) {
+                    output.write(payload);
+                }
+            }
+            int status = request.getResponseCode();
+            boolean success = status >= 200 && status < 300;
+            if (!success && body == null) return null;
+            byte[] response = readResponse(success ? request.getInputStream() : request.getErrorStream(), 16 * 1024);
+            return new JSONObject(new String(response, StandardCharsets.UTF_8));
+        } finally {
+            request.disconnect();
+        }
+    }
+
+    private void gamingFeedback(String message) {
+        if (resumed) Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     private LinearLayout musicCard(JSONObject music, JSONObject capabilities) {

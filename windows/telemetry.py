@@ -10,6 +10,8 @@ KNOWN_GAMES = {
     "robloxplayerlauncher.exe": "Roblox",
     "minecraft.windows.exe": "Minecraft",
     "gta5.exe": "GTA V",
+    "arma3.exe": "Arma 3",
+    "arma3_x64.exe": "Arma 3",
     "fivem.exe": "FiveM",
     "fivem_gtaprocess.exe": "FiveM",
     "valorant-win64-shipping.exe": "Valorant",
@@ -195,7 +197,7 @@ class FpsSampler:
 
     def sample(self):
         if not self._dwm:
-            return 0
+            return 0, 0
         try:
             info = _DwmTimingInfo()
             info.cbSize = ctypes.sizeof(_DwmTimingInfo)

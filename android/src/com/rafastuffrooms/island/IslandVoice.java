@@ -27,17 +27,20 @@ import java.util.regex.Pattern;
 
 /** Foreground speech recognition gated by a spoken "Island". Call on the main thread. */
 final class IslandVoice {
-    enum State { OFF, LISTENING, WAITING_FOR_REQUEST, UNAVAILABLE, ERROR }
+    enum State { OFF, LISTENING, WAKE_DETECTED, WAITING_FOR_REQUEST, FOLLOWUP_EXPIRED, UNAVAILABLE, ERROR }
 
     interface Callback {
         void onRequest(String text);
         void onStatus(State state);
     }
 
-    private static final long WAKE_WINDOW = 8_000;
+    private static final long WAKE_WINDOW = 10_000;
+    private static final long FOLLOWUP_READY_TIMEOUT = 6_000;
+    private static final long FOLLOWUP_RESTART_DELAY = 120;
     private static final long LISTEN_TIMEOUT = 25_000;
     private static final long DECODE_TIMEOUT = 8_000;
     private static final int MAX_FAILURES = 4;
+    private static final int MAX_ALTERNATIVES = 3;
     private static final String TAG = "IslandVoice";
     private static final Pattern TOKEN = Pattern.compile(
         "[\\p{Z}\\s\\p{P}]*([\\p{L}\\p{M}]+)(?=$|[\\p{Z}\\s\\p{P}])");
@@ -61,6 +64,7 @@ final class IslandVoice {
     private boolean useSystemRecognizer;
     private boolean allowNetworkRecognition;
     private boolean checkedLegacyService;
+    private boolean awaitingFollowUp;
     private boolean followUpStarted;
     private ComponentName legacyService;
     private int generation;
@@ -102,7 +106,7 @@ final class IslandVoice {
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !allowNetworkRecognition);
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, MAX_ALTERNATIVES);
             followUpStarted = false;
             ready = false;
             heardSpeech = false;
@@ -144,25 +148,61 @@ final class IslandVoice {
         spokenMisses = 0;
         ArrayList<String> recognized = results == null ? null
             : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (recognized != null && !recognized.isEmpty() && recognized.get(0) != null) {
-            String spoken = recognized.get(0).trim();
-            String request = afterWakeWord(spoken);
-            if (request != null && request.isEmpty()) {
+        String spoken = recognized == null || recognized.isEmpty() || recognized.get(0) == null
+            ? "" : recognized.get(0).trim();
+        String request = afterWakeWord(spoken);
+        if ("".equals(request) || (request == null && !followUp && alternativeWakeOnly(recognized))) {
+            beginFollowUp();
+            return;
+        }
+        if (request != null || (followUp && !spoken.isEmpty())) {
+            clearWake();
+            Log.i(TAG, followUp ? "Follow-up request recognized" : "Request recognized with wake word");
+            callback.onRequest(request == null ? spoken : request);
+        }
+        expireElapsedFollowUp();
+        schedule(awaitingFollowUp ? FOLLOWUP_RESTART_DELAY : 300);
+    }
+
+    private static boolean alternativeWakeOnly(ArrayList<String> recognized) {
+        if (recognized == null) return false;
+        for (int index = 1; index < Math.min(recognized.size(), MAX_ALTERNATIVES); index++) {
+            String alternative = recognized.get(index);
+            // Lower-ranked alternatives may open a prompt, never submit a request.
+            if (alternative != null && "".equals(afterWakeWord(alternative))) return true;
+        }
+        return false;
+    }
+
+    private void beginFollowUp() {
+        clearWake();
+        awaitingFollowUp = true;
+        Log.i(TAG, "Wake word recognized without a request");
+        main.postDelayed(expireWake, FOLLOWUP_READY_TIMEOUT);
+        show(State.WAKE_DETECTED);
+        schedule(FOLLOWUP_RESTART_DELAY);
+    }
+
+    private void markReady() {
+        if (ready) return;
+        ready = true;
+        if (waitingForFollowUp()) {
+            if (wakeUntil == 0) {
                 wakeUntil = SystemClock.elapsedRealtime() + WAKE_WINDOW;
                 main.removeCallbacks(expireWake);
                 main.postDelayed(expireWake, WAKE_WINDOW);
-                show(State.WAITING_FOR_REQUEST);
-            } else if ((request != null && !request.isEmpty()) || (followUp && !spoken.isEmpty())) {
-                clearWake();
-                callback.onRequest(request == null ? spoken : request);
+                Log.i(TAG, "Follow-up recognizer ready");
             }
+            show(State.WAITING_FOR_REQUEST);
+        } else if (state != State.FOLLOWUP_EXPIRED) {
+            show(State.LISTENING);
         }
-        schedule(300);
     }
 
     private void handleError(int error) {
         boolean started = ready;
         endListening();
+        expireElapsedFollowUp();
         boolean languageError = error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
             || error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE;
         if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT || error == SpeechRecognizer.ERROR_NO_MATCH) {
@@ -172,7 +212,7 @@ final class IslandVoice {
                 return;
             }
             failures = 0;
-            schedule(600);
+            schedule(awaitingFollowUp ? FOLLOWUP_RESTART_DELAY : 600);
             return;
         }
         Log.w(TAG, "Android speech error " + error + " (" + mode() + ")");
@@ -249,16 +289,28 @@ final class IslandVoice {
         if (!enabled || !active) return;
         Log.w(TAG, "Speech recognizer timed out (" + mode() + ")");
         recreate();
+        expireElapsedFollowUp();
         if (!tryBroaderRecognition()) retry();
     }
 
     private void expireWake() {
-        wakeUntil = 0;
-        if (enabled && !followUpStarted) show(State.LISTENING);
+        if (!enabled || !awaitingFollowUp || followUpStarted) return;
+        boolean waitingForReady = wakeUntil == 0;
+        clearWake();
+        Log.i(TAG, waitingForReady ? "Follow-up recognizer did not become ready" : "Follow-up expired without a request");
+        show(State.FOLLOWUP_EXPIRED);
+        if (waitingForReady && active) {
+            recreate();
+            schedule(FOLLOWUP_RESTART_DELAY);
+        }
+    }
+
+    private void expireElapsedFollowUp() {
+        if (awaitingFollowUp && wakeUntil != 0 && SystemClock.elapsedRealtime() >= wakeUntil) expireWake();
     }
 
     private boolean waitingForFollowUp() {
-        return SystemClock.elapsedRealtime() < wakeUntil;
+        return awaitingFollowUp && (wakeUntil == 0 || SystemClock.elapsedRealtime() < wakeUntil);
     }
 
     private void schedule(long delay) {
@@ -282,6 +334,7 @@ final class IslandVoice {
     }
 
     private void clearWake() {
+        awaitingFollowUp = false;
         wakeUntil = 0;
         main.removeCallbacks(expireWake);
     }
@@ -344,14 +397,12 @@ final class IslandVoice {
         }
 
         @Override public void onReadyForSpeech(Bundle params) {
-            if (!current()) return;
-            ready = true;
-            show(waitingForFollowUp() ? State.WAITING_FOR_REQUEST : State.LISTENING);
+            if (current()) markReady();
         }
 
         @Override public void onBeginningOfSpeech() {
             if (!current()) return;
-            ready = true;
+            markReady();
             heardSpeech = true;
             followUpStarted = waitingForFollowUp();
         }

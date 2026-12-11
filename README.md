@@ -34,7 +34,7 @@ O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em al
 O app Android é compatível com Android 10 ou superior. A ocultação automática requer o **Island 2.0.9** ou superior no Windows. O painel fica em tela cheia, em pé ou deitado, com a tela ligada enquanto está aberto.
 
 1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) no PC e habilite a depuração USB no celular.
-2. Baixe o [APK do Android 1.3.6](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/download/v2.2.2/Island-Android-1.3.6.apk). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android-1.3.6.apk`.
+2. Baixe o `Island-Android.apk` na [release mais recente](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/latest). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android.apk`.
 3. Execute `adb reverse tcp:8765 tcp:8765` no PC e abra o **Island** nos dois dispositivos.
 4. A ilha desaparece do desktop quando o app conecta. No Android, a tela de repouso mostra relógio, data e bateria do celular sobre o papel de parede. O relógio dá lugar a uma atividade por vez, como um placar, alerta ou faixa tocando.
 
@@ -43,6 +43,14 @@ A partir do **Island 2.1.0**, a tela de música pode mostrar a capa e controlar 
 No **Android 1.3.3**, a capa começa sozinha no centro, desliza pro lado do título e, em seguida, o painel e os controles aparecem. O player continua na tela enquanto a sessão de mídia estiver ativa no Windows, mesmo com a faixa pausada.
 
 O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. Com música e jogo ativos, toque em **Gaming** para ver o desempenho ou em **Música** para voltar aos controles da faixa.
+
+### Controles Gaming no PC
+
+Com o **Island 2.3.0** no Windows e o **Android 1.4.0**, a tela Gaming pode abrir a Xbox Game Bar e enviar os atalhos de iniciar ou parar gravação e capturar a janela do jogo. O Windows precisa disponibilizar a captura para cada ação. O painel do Moto exibe separadamente o FPS do compositor do Windows e a frequência do monitor. [Atalhos da Xbox Game Bar](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
+
+Em um Lenovo LOQ compatível, **Modo LOQ** exibe os perfis que podem ser lidos e aplicados pelo Windows. Quando o acesso direto estiver indisponível, pode abrir o Lenovo Vantage se ele estiver instalado. [Modos de operação do Lenovo LOQ](https://download.lenovo.com/pccbbs/pubs/loq_15_16/html_en/EN/intro_operation_mode_legion.html)
+
+**Controles rápidos** lista atalhos básicos de teclado e mouse. Bindings personalizados e experiências do Roblox podem usar outras teclas. [Minecraft](https://www.minecraft.net/en-us/article/minecraft-controls) · [Roblox](https://create.roblox.com/docs/input) · [Fortnite](https://www.hp.com/us-en/tech-takes/gaming/explainer/be-wary-of-fortnite-scams.html) · [Valorant](https://keymap.io/controls/valorant/) · [CS2](https://counterstrikego.com/guides/cs2-controls/) · [GTA V](https://www.modandkey.com/gta-5-controls) · [Arma 3](https://community.bistudio.com/wiki/Arma_3_Getting_Started)
 
 Ao fechar o app ou desconectar o cabo, a ilha volta ao desktop em alguns segundos. Se reconectar o cabo, execute o comando `adb reverse` novamente. Para usar o painel pelo navegador, abra `http://127.0.0.1:8765` no Android e marque **Modo celular (USB) · manter ilha oculta** na bandeja do Windows.
 
@@ -60,7 +68,7 @@ O assistente usa o formato Chat Completions. Use o modelo habilitado na sua cont
 
 A chave fica criptografada no perfil do Windows. Quando a configuração é feita pelo PC, só o endpoint, o modelo e o status da chave são sincronizados com o Android. O provedor recebe as mensagens quando você envia uma pergunta. Cada nova pergunta inclui as mensagens recentes da conversa.
 
-Para falar com o assistente, ative a escuta no app e permita o uso do microfone. Diga **Island**, seguido da pergunta, ou diga a pergunta logo após o app reconhecer o nome. A escuta pausa quando o app sai da tela. O serviço de voz do Android pode precisar de internet. O Island envia o texto reconhecido ao provedor da IA.
+Para falar com o assistente, ative a escuta no app e permita o uso do microfone. Diga **Island** e a pergunta de uma vez, ou diga **Island**, espere a indicação **Ouvindo seu pedido…** e faça a pergunta. A resposta aparece no chat. A escuta pausa quando o app sai da tela. O serviço de voz do Android pode precisar de internet. O Island envia o texto reconhecido ao provedor da IA.
 
 ## Verificação
 

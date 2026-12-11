@@ -1,6 +1,7 @@
 package com.rafastuffrooms.island;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
@@ -15,19 +16,27 @@ import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.Locale;
 
 final class GamingPanel extends LinearLayout {
+    interface Host {
+        void openQuickControls();
+        void runAction(String action);
+    }
+
     private static final int TEXT = 0xFFFAF7FF;
     private static final int MUTED = 0xFFC6C3DD;
     private static final int VIOLET = 0xFFD68AFF;
@@ -48,6 +57,13 @@ final class GamingPanel extends LinearLayout {
     private final LinearLayout hzGroup;
     private final TextView fps;
     private final TextView hz;
+    private final ActionTile quick;
+    private final ActionTile thermal;
+    private final ActionTile overlay;
+    private final ActionTile record;
+    private final ActionTile capture;
+    private Host controlsHost;
+    private boolean launchVantage;
 
     GamingPanel(Context context, boolean landscape, JSONObject gaming) {
         super(context);
@@ -80,26 +96,26 @@ final class GamingPanel extends LinearLayout {
         addView(body, bodySize);
 
         LinearLayout identity = column();
-        identity.setGravity(landscape ? Gravity.CENTER : Gravity.CENTER_VERTICAL | Gravity.START);
-        identity.setOrientation(landscape ? VERTICAL : HORIZONTAL);
+        identity.setGravity(Gravity.CENTER_VERTICAL);
         identity.setPadding(dp(12), dp(11), dp(12), dp(11));
         identity.setBackground(surface(20, 0xB3181239, 0xCB101733, 0x796849A1));
         body.addView(identity, sectionSize(1.02f, false));
+        LinearLayout identityInfo = new LinearLayout(context);
+        identityInfo.setGravity(Gravity.CENTER_VERTICAL);
+        identity.addView(identityInfo, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         ImageView icon = gamepad(0xFFF4D6FF);
         icon.setBackground(surface(20, 0xE15D2392, 0xEB1B396E, 0xABAA75E3));
         icon.setPadding(dp(11), dp(11), dp(11), dp(11));
         int iconSize = dp(landscape ? 64 : 57);
-        identity.addView(icon, new LayoutParams(iconSize, iconSize));
+        identityInfo.addView(icon, new LayoutParams(iconSize, iconSize));
 
         LinearLayout identityCopy = column();
-        identityCopy.setGravity(landscape ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
-        LayoutParams identityCopySize = new LayoutParams(landscape ? LayoutParams.MATCH_PARENT : 0,
-            LayoutParams.WRAP_CONTENT, landscape ? 0 : 1);
-        if (landscape) identityCopySize.topMargin = dp(9);
-        else identityCopySize.setMarginStart(dp(11));
-        identity.addView(identityCopy, identityCopySize);
+        identityCopy.setGravity(Gravity.CENTER_VERTICAL);
+        LayoutParams identityCopySize = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+        identityCopySize.setMarginStart(dp(11));
+        identityInfo.addView(identityCopy, identityCopySize);
         game = label("", landscape ? 22 : 20, TEXT, true);
-        game.setGravity(landscape ? Gravity.CENTER : Gravity.START);
+        game.setGravity(Gravity.START);
         game.setMaxLines(2);
         game.setEllipsize(TextUtils.TruncateAt.END);
         identityCopy.addView(game, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -107,6 +123,14 @@ final class GamingPanel extends LinearLayout {
         LayoutParams sessionSize = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         sessionSize.topMargin = dp(5);
         identityCopy.addView(session, sessionSize);
+
+        quick = new ActionTile("Controles rápidos", "Controles rápidos", TileIcon.GAMEPAD, false, true,
+            () -> {
+                if (controlsHost != null) controlsHost.openQuickControls();
+            });
+        LayoutParams quickSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        quickSize.topMargin = dp(9);
+        identity.addView(quick, quickSize);
 
         meters = column();
         meters.setGravity(Gravity.CENTER_VERTICAL);
@@ -127,7 +151,78 @@ final class GamingPanel extends LinearLayout {
         hzGroup = frequencyGroup(frequency, "Hz do monitor");
         hz = addFrequencyNumber(hzGroup, landscape ? 28 : 27);
 
+        thermal = new ActionTile("Modo LOQ", "Selecionar modo do Lenovo LOQ", TileIcon.GAMEPAD,
+            true, false, () -> {
+                if (controlsHost != null) controlsHost.runAction(launchVantage ? "vantage" : "thermal");
+            });
+        overlay = action("Overlay", "Abrir Xbox Game Bar", TileIcon.MONITOR, "overlay", false);
+        record = action("Gravar / parar", "Iniciar ou parar gravação", TileIcon.VIDEO, "record", false);
+        capture = action("Capturar tela", "Capturar tela pela Xbox Game Bar", TileIcon.CAMERA, "capture", false);
+        if (landscape) addActionRow(thermal, overlay, record, capture);
+        else {
+            addActionRow(thermal, overlay);
+            addActionRow(record, capture);
+        }
+        setControls(null, null);
         setGaming(gaming);
+    }
+
+    void setControls(JSONObject capabilities, Host host) {
+        controlsHost = host;
+        boolean connected = host != null && capabilities != null;
+        JSONObject thermalInfo = connected ? capabilities.optJSONObject("thermal") : null;
+        JSONObject gameBar = connected ? capabilities.optJSONObject("gameBar") : null;
+        JSONArray modes = thermalInfo == null ? null : thermalInfo.optJSONArray("modes");
+        boolean canChangeMode = thermalInfo != null && thermalInfo.optBoolean("available")
+            && modes != null && modes.length() > 0;
+        boolean canUseGameBar = gameBar != null && gameBar.optBoolean("available");
+        boolean canCapture = canUseGameBar
+            && (!gameBar.has("captureAvailable") || gameBar.optBoolean("captureAvailable"));
+        launchVantage = thermalInfo != null && !thermalInfo.optBoolean("available")
+            && thermalInfo.optBoolean("vantageAvailable");
+        String thermalReason = thermalInfo == null ? "" : thermalInfo.optString("reason").trim();
+        String thermalStatus = connected
+            ? (thermalReason.isEmpty() ? "Indisponível" : thermalReason) : "Aguardando o PC";
+        if (canChangeMode) thermalStatus = thermalMode(thermalInfo.optString("mode"));
+        else if (launchVantage) thermalStatus = "Abrir no Windows";
+        quick.update(host != null, "");
+        thermal.setPresentation(launchVantage ? "Lenovo Vantage" : "Modo LOQ",
+            launchVantage ? "Abrir Lenovo Vantage no Windows" : "Selecionar modo do Lenovo LOQ");
+        thermal.update(canChangeMode || launchVantage, thermalStatus);
+        overlay.update(canUseGameBar, canUseGameBar ? "Xbox Game Bar"
+            : connected ? "Game Bar indisponível" : "Aguardando o PC");
+        record.update(canCapture, canCapture ? "Xbox Game Bar"
+            : connected ? "Gravação indisponível" : "Aguardando o PC");
+        capture.update(canCapture, canCapture ? "Xbox Game Bar"
+            : connected ? "Captura indisponível" : "Aguardando o PC");
+    }
+
+    private static String thermalMode(String key) {
+        switch (key) {
+            case "quiet": return "Silencioso";
+            case "balanced": return "Equilibrado";
+            case "performance": return "Desempenho";
+            default: return "Escolher modo";
+        }
+    }
+
+    private ActionTile action(String label, String description, TileIcon icon, String command, boolean highlight) {
+        return new ActionTile(label, description, icon, highlight, false, () -> {
+            if (controlsHost != null) controlsHost.runAction(command);
+        });
+    }
+
+    private void addActionRow(ActionTile... tiles) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setBaselineAligned(false);
+        LayoutParams rowSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        rowSize.topMargin = dp(8);
+        addView(row, rowSize);
+        for (ActionTile tile : tiles) {
+            LayoutParams size = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1);
+            if (row.getChildCount() > 0) size.setMarginStart(dp(8));
+            row.addView(tile, size);
+        }
     }
 
     void setGaming(JSONObject gaming) {
@@ -272,6 +367,143 @@ final class GamingPanel extends LinearLayout {
         return hours > 0
             ? String.format(Locale.ROOT, "%d:%02d:%02d", hours, seconds / 60 % 60, seconds % 60)
             : String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60);
+    }
+
+    private enum TileIcon { GAMEPAD, MONITOR, VIDEO, CAMERA, CHEVRON }
+
+    private final class ActionTile extends LinearLayout {
+        private String description;
+        private final TextView title;
+        private final TextView detail;
+
+        ActionTile(String text, String description, TileIcon icon, boolean highlight, boolean chevron,
+                   Runnable action) {
+            super(GamingPanel.this.getContext());
+            this.description = description;
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setPadding(dp(10), dp(8), dp(10), dp(8));
+            setMinimumHeight(dp(chevron ? 46 : 60));
+            setFocusable(true);
+            setOnClickListener(view -> action.run());
+            Drawable finish = highlight ? surface(17, 0xC43F2080, 0xB92C3880, 0xC18469E6)
+                : surface(17, 0xB0261D46, 0xBA14264D, 0x7D686EA5);
+            Drawable mask = surface(17, 0xFFFFFFFF, 0xFFFFFFFF, 0);
+            setBackground(new RippleDrawable(ColorStateList.valueOf(0x4DB8A2FF), finish, mask));
+            addView(buttonIcon(icon, highlight ? 0xFFF0C2FF : 0xFFDBDAF4),
+                new LayoutParams(dp(landscape ? 25 : 22), dp(landscape ? 25 : 22)));
+
+            LinearLayout copy = column();
+            LayoutParams copySize = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+            copySize.setMarginStart(dp(8));
+            addView(copy, copySize);
+            title = label(text, landscape ? 13 : 12, TEXT, true);
+            title.setMaxLines(2);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            copy.addView(title);
+            detail = label("", 11, MUTED, false);
+            detail.setMaxLines(2);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
+            detail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LayoutParams detailSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            detailSize.topMargin = dp(3);
+            copy.addView(detail, detailSize);
+            if (chevron) addView(buttonIcon(TileIcon.CHEVRON, TEXT), new LayoutParams(dp(15), dp(15)));
+        }
+
+        void setPresentation(String text, String description) {
+            setText(title, text);
+            this.description = description;
+        }
+
+        void update(boolean enabled, String status) {
+            setEnabled(enabled);
+            setAlpha(enabled ? 1f : .62f);
+            showText(detail, status);
+            String access = status.isEmpty() ? description : description + ". " + status;
+            if (!TextUtils.equals(getContentDescription(), access)) setContentDescription(access);
+        }
+
+        @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(info);
+            info.setClassName("android.widget.Button");
+        }
+    }
+
+    private ImageView buttonIcon(TileIcon icon, int color) {
+        if (icon == TileIcon.GAMEPAD) return gamepad(color);
+        ImageView image = new ImageView(getContext());
+        image.setImageDrawable(new ActionGlyph(icon, color));
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return image;
+    }
+
+    private static final class ActionGlyph extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path outline = new Path();
+        private final TileIcon icon;
+
+        ActionGlyph(TileIcon icon, int color) {
+            this.icon = icon;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.7f);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            switch (icon) {
+                case MONITOR:
+                    outline.moveTo(12, 16);
+                    outline.lineTo(12, 20);
+                    outline.moveTo(7.7f, 20);
+                    outline.lineTo(16.3f, 20);
+                    break;
+                case VIDEO:
+                    outline.moveTo(15.5f, 9);
+                    outline.lineTo(21.5f, 6.8f);
+                    outline.lineTo(21.5f, 17.2f);
+                    outline.lineTo(15.5f, 15);
+                    break;
+                case CHEVRON:
+                    outline.moveTo(9, 5.5f);
+                    outline.lineTo(15, 12);
+                    outline.lineTo(9, 18.5f);
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        @Override public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            int save = canvas.save();
+            canvas.translate(bounds.left, bounds.top);
+            canvas.scale(bounds.width() / 24f, bounds.height() / 24f);
+            switch (icon) {
+                case MONITOR:
+                    canvas.drawRoundRect(2.8f, 5f, 21.2f, 16, 1.5f, 1.5f, paint);
+                    break;
+                case VIDEO:
+                    canvas.drawRoundRect(2.5f, 6.5f, 15.5f, 17.5f, 1.9f, 1.9f, paint);
+                    break;
+                case CAMERA:
+                    canvas.drawRoundRect(2.5f, 6.3f, 21.5f, 18.5f, 2, 2, paint);
+                    canvas.drawCircle(12, 12.5f, 3.1f, paint);
+                    canvas.drawLine(8.7f, 3.8f, 15.3f, 3.8f, paint);
+                    break;
+                default:
+                    break;
+            }
+            canvas.drawPath(outline, paint);
+            canvas.restoreToCount(save);
+        }
+
+        @Override public int getIntrinsicWidth() { return 24; }
+        @Override public int getIntrinsicHeight() { return 24; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
+        @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 
     private final class Meter extends LinearLayout {

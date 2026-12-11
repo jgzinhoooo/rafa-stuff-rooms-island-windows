@@ -1,5 +1,11 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.3.0
+- **Android 1.4.0** com Controles rápidos para sete jogos de PC, acesso ao modo do Lenovo LOQ e botões para overlay, gravação e captura pela Xbox Game Bar.
+- O Island muda o perfil térmico quando o firmware e o Windows permitem. Quando o acesso direto estiver indisponível, o botão pode abrir o Lenovo Vantage.
+- O modo Gaming detecta os executáveis comuns do Arma 3 e distingue FPS do compositor da frequência do monitor.
+- Ao ouvir “Island”, o assistente indica quando o microfone está pronto para receber a pergunta e avisa se o tempo de escuta acabar.
+
 ## Android v1.3.6
 - O modo de voz tenta o reconhecimento padrão do Android quando o reconhecimento offline falha.
 - O Assistente aguarda a configuração do Windows antes de enviar a primeira pergunta reconhecida pela voz.
