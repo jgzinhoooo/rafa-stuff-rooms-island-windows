@@ -39,12 +39,12 @@ jobs:
           pyinstaller --noconfirm --clean --onedir --windowed --name "Island Config" --icon windows/island.ico --version-file build/version_info/config.txt --paths windows --add-data "windows/island.ico;windows" --add-data "version.json;." --add-data "CHANGELOG.md;." windows/config_app.py
 
       - name: Assinar executáveis (quando certificado configurado)
-        if: ${{ secrets.WINDOWS_CERT_PFX != '' }}
         shell: pwsh
         env:
           WINDOWS_CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
+          if (-not $env:WINDOWS_CERT_PFX) { exit 0 }
           $pfxPath = "$env:RUNNER_TEMP\island-signing.pfx"
           [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX))
           $signTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter signtool.exe -Recurse | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1 -ExpandProperty FullName

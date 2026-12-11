@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Island</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #090b10; color: #f2f5ff; }
+  body { margin: auto; max-width: 900px; padding: 20px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+  h1 { margin: 4px 0; font-size: 2.3rem; font-variant-numeric: tabular-nums; }
+  #status, .detail { color: #aeb9ca; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; margin-top: 18px; }
+  section { border: 1px solid #283248; border-radius: 20px; padding: 16px; background: #121823; }
+  h2 { font-size: 1.12rem; margin: 0 0 8px; }
+  p { margin: 5px 0; }
+  .score { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 10px; }
+  .score strong { font-size: 1.75rem; white-space: nowrap; }
+  #status { text-align: right; }
+</style>
+<header><h1 id="clock"></h1><div id="status" role="status">Conectando ao Island…</div></header>
+<main id="cards"></main>
+<script>
+  const protocol = 1;
+  const clock = document.querySelector("#clock");
+  const status = document.querySelector("#status");
+  const cards = document.querySelector("#cards");
+
+  function updateClock() {
+    clock.textContent = new Date().toLocaleTimeString("pt-BR", {hour: "2-digit", minute: "2-digit"});
+  }
+
+  function add(parent, tag, content, className = "") {
+    const element = document.createElement(tag);
+    element.textContent = content;
+    element.className = className;
+    parent.append(element);
+    return element;
+  }
+
+  function card(title, detail) {
+    const section = add(cards, "section", "");
+    add(section, "h2", title);
+    if (detail) add(section, "p", detail, "detail");
+    return section;
+  }
+
+  function matchCard(game, event = "") {
+    const section = card(event || game.cup || "Futebol", [game.stage, game.clock].filter(Boolean).join(" · "));
+    const score = add(section, "div", "", "score");
+    add(score, "span", game.home.name);
+    add(score, "strong", game.home.goals + " × " + game.away.goals);
+    add(score, "span", game.away.name);
+  }
+
+  function render(state) {
+    cards.replaceChildren();
+    const event = state.event;
+    if (event && event.home && event.away) {
+      const goal = event.goal;
+      const title = goal ? ["Gol", goal.club, goal.player, goal.minute].filter(Boolean).join(" · ")
+        : event.final ? "Fim de jogo" : event.booking ? "Cartão"
+        : event.substitution ? (event.substitution.incoming ? "Entrou" : "Saiu") : event.review ? "Revisão do VAR"
+        : event.pregame ? "Pré-jogo" : "Evento da partida";
+      matchCard(event, title);
+      const detail = event.booking || event.substitution || event.review;
+      if (detail) {
+        const color = {yellow: "Amarelo", red: "Vermelho", second: "Segundo amarelo"};
+        add(cards.lastElementChild, "p",
+          [color[detail.kind], detail.player, detail.club, detail.minute, detail.reason].filter(Boolean).join(" · "),
+          "detail");
+      }
+    }
+    for (const game of state.matches || []) {
+      if (game.id !== (event && event.id)) matchCard(game);
+    }
+    if (state.alert) card("Alerta", state.alert);
+    if (state.music && state.music.title) {
+      const music = card(state.music.playing ? "Tocando agora" : "Música pausada",
+        [state.music.title, state.music.artist].filter(Boolean).join(" · "));
+      if (state.music.length > 0) {
+        const progress = add(music, "progress", "");
+        progress.max = state.music.length;
+        progress.value = state.music.position || 0;
+        progress.setAttribute("aria-label", "Progresso da faixa");
+      }
+    }
+    const gaming = state.gaming || {};
+    if (gaming.active) {
+      const stats = [["CPU", gaming.cpu], ["GPU", gaming.gpu], ["RAM", gaming.ram]]
+        .filter(([, value]) => Number.isFinite(value))
+        .map(([label, value]) => label + " " + Math.round(value) + "%");
+      if (gaming.fps) stats.push(Math.round(gaming.fps) + " FPS");
+      card(gaming.game || "Modo Gaming", stats.join(" · "));
+    }
+    for (const device of state.devices || []) {
+      card(device.name, "Bateria " + device.battery + "%");
+    }
+  }
+
+  async function refresh() {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    try {
+      const response = await fetch("/api/v" + protocol + "/state", {signal: controller.signal});
+      if (response.status === 404) {
+        cards.replaceChildren();
+        status.textContent = "Versão incompatível. Reabra o painel pelo Island atualizado.";
+        return;
+      }
+      if (!response.ok) throw new Error("Island indisponível");
+      const state = await response.json();
+      if (state.protocol !== protocol) {
+        cards.replaceChildren();
+        status.textContent = "Versão incompatível. Reabra o painel pelo Island atualizado.";
+        return;
+      }
+      status.textContent = "Island " + state.version + " · Conectado";
+      render(state);
+    } catch {
+      status.textContent = "Island desconectado";
+      cards.replaceChildren();
+    } finally {
+      clearTimeout(timeout);
+      setTimeout(refresh, 1000);
+    }
+  }
+
+  updateClock();
+  setInterval(updateClock, 1000);
+  refresh();
+</script>
+</html>

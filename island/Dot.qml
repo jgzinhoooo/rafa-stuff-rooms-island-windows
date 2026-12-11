@@ -9,6 +9,14 @@ import "LauncherIntel.js" as Intel
 Item {
  id:r
  property var s: ({media:{}})
+ readonly property string phoneSnapshot: JSON.stringify({
+    protocol: 1, version: islandVersion,
+    matches: matches.map(game => Object.assign({}, game, {clock: Scores.clockLabel(game, footballNow)})),
+    event: spotlight,
+    music: {title: s.media.title, artist: s.media.artist, playing: s.media.playing,
+            position: playhead, length: liveMedia ? null : s.media.length},
+    devices: s.devices, gaming: s.gaming, alert: stormMessage
+ })
  property var appLaunchers: [
     {name:"Discord",command:"",arguments:"",icon:""},
     {name:"YouTube Music",command:"",arguments:"",icon:""},

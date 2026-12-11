@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.7
+- **Modo celular por USB** na bandeja do Windows. A ilha oculta a janela no PC e envia placares, eventos de futebol, música, alertas, bateria e métricas de jogos para um painel no navegador do celular.
+- O painel e o Windows vêm no mesmo pacote. A conexão verifica a versão do protocolo e se recupera quando o PC volta a responder.
+
 ## v2.0.6
 - **Sistema de comandos CMD (`scoreboard` e `island`)**: novos comandos instalados em `WindowsApps` (`scoreboard barcelona`, `scoreboard auto`, `island scoreboard ...`, `island focus ...`, `island devtools`, `island config`, `island logs`, `island open`).
 - **Busca e priorização dinâmica de placar (`Scores.js` + `Dot.qml`)**: ao definir um time pelo CMD (`scoreboard barcelona`) ou pelo Lançador da Island, ele procura o jogo ao vivo desse time em toda a API da ESPN e o exibe no lugar do jogo atual (com aviso do próximo/último jogo caso não esteja ao vivo).

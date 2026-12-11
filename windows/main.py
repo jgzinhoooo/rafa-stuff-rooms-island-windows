@@ -21,6 +21,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from apps import discover_apps
+from phone import PhoneServer
 from telemetry import sample_gaming
 from config import (
     APP_DIR,
@@ -560,6 +561,7 @@ def main():
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
     launcher_focus_active = False
+    phone = None
     last_fg_hwnd = 0
     _dwmapi = ctypes.WinDLL("dwmapi") if os.name == "nt" else None
     _skip_z_classes = {
@@ -589,7 +591,7 @@ def main():
 
     def ensure_topmost(force=False):
         nonlocal last_fg_hwnd
-        if os.name != "nt" or "--smoke" in sys.argv:
+        if phone is not None or os.name != "nt" or "--smoke" in sys.argv:
             return
         try:
             from ctypes import wintypes
@@ -658,6 +660,8 @@ def main():
 
     def set_launcher_focus(enabled):
         nonlocal launcher_focus_active
+        if phone is not None:
+            return
         launcher_focus_active = bool(enabled)
         if "--smoke" in sys.argv:
             return
@@ -698,7 +702,7 @@ def main():
 
         def poll_desktop_keys():
             nonlocal prev_keys
-            if os.name != "nt" or launcher_focus_active:
+            if phone is not None or os.name != "nt" or launcher_focus_active:
                 prev_keys.clear()
                 return
             try:
@@ -747,6 +751,8 @@ def main():
             if kernel32.WaitForSingleObject(_WAKE_EVENT, 0) == 0:
                 if _ACK_EVENT:
                     kernel32.SetEvent(_ACK_EVENT)
+                if phone is not None:
+                    return
                 view.show()
                 place()
                 root = view.rootObject()
@@ -760,6 +766,38 @@ def main():
     app.setWindowIcon(app_icon)
     tray = QSystemTrayIcon(app_icon)
     menu = QMenu()
+    phone_action = menu.addAction("Modo celular (USB)")
+    phone_action.setCheckable(True)
+    phone_timer = QTimer()
+
+    def publish_phone_state():
+        if phone is not None:
+            phone.snapshot = view.rootObject().property("phoneSnapshot").encode("utf-8")
+
+    def toggle_phone(enabled):
+        nonlocal phone
+        if enabled:
+            try:
+                phone = PhoneServer(ui / "phone.html")
+            except OSError as exc:
+                phone_action.setChecked(False)
+                tray.showMessage("Island", f"Falha ao iniciar o modo celular: {exc}")
+                return
+            publish_phone_state()
+            phone.start()
+            phone_timer.start(1000)
+            view.hide()
+            tray.showMessage("Island", "Abra http://127.0.0.1:8765 no celular com o USB preparado.")
+        else:
+            phone_timer.stop()
+            if phone is not None:
+                phone.close()
+                phone = None
+            view.show()
+            ensure_topmost(True)
+
+    phone_timer.timeout.connect(publish_phone_state)
+    phone_action.triggered.connect(toggle_phone)
     ver_action = menu.addAction(f"Versão instalada: v{installed_version}")
     ver_action.setEnabled(False)
     menu.addSeparator()
@@ -915,6 +953,8 @@ def main():
                          daemon=True).start()
     result = app.exec()
     stopping.set()
+    if phone is not None:
+        phone.close()
     tray.hide()
     return result
 
