@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.3.5
+- Novo painel Gaming em tela cheia, com o nome do jogo detectado, barras de CPU, GPU e RAM e, quando disponíveis, FPS do compositor e frequência do monitor.
+- Com uma faixa e um jogo ativos, os botões Gaming e Música permitem alternar as telas sem interromper a reprodução.
+
 ## v2.2.2
 - **Configurar assistente** na bandeja do Windows permite salvar o endpoint, o modelo e a chave no PC.
 - **Android 1.3.4** atualiza o status e o modelo pelo USB enquanto o assistente está aberto. A chave fica protegida no perfil do Windows.

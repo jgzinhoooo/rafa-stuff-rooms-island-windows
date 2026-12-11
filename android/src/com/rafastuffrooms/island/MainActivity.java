@@ -30,6 +30,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.LruCache;
 import android.view.DisplayCutout;
 import android.view.Gravity;
@@ -81,7 +82,6 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xFFC5C3DA;
     private static final int ACCENT = 0xFFC3ADFF;
     private static final int OFFLINE = 0xFFE4BCD9;
-    private static final int GAMING = 0xFF8EDCFF;
     private static final long ROTATION_MS = 12_000;
     private static final long MEDIA_GAP_GRACE_MS = 2200;
     private static final long ASSISTANT_SETTINGS_REFRESH_MS = 2500;
@@ -123,6 +123,7 @@ public final class MainActivity extends Activity {
     private TextView compactDate;
     private TextView connection;
     private TextView assistantEntry;
+    private TextView gamingEntry;
     private TextView voiceEntry;
     private TextView battery;
     private Icon wifi;
@@ -149,6 +150,8 @@ public final class MainActivity extends Activity {
     private boolean resumed;
     private String voiceStatus = "";
     private MusicPanel musicPanel;
+    private GamingPanel gamingPanel;
+    private String selectedGame;
     private FootballPanel footballPanel;
     private String footballContent;
     private String homeCrestPath = "";
@@ -302,7 +305,24 @@ public final class MainActivity extends Activity {
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         connection = label("", 12, MUTED, true);
+        connection.setSingleLine(true);
+        connection.setEllipsize(TextUtils.TruncateAt.END);
         footer.addView(connection, new LinearLayout.LayoutParams(0, -2, 1));
+        gamingEntry = label("Gaming", 13, TEXT, true);
+        GradientDrawable gamingSurface = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xC0312E67, 0xC0164058});
+        gamingSurface.setCornerRadius(dp(14));
+        gamingEntry.setBackground(gamingSurface);
+        gamingEntry.setPadding(dp(10), 0, dp(10), 0);
+        gamingEntry.setGravity(Gravity.CENTER);
+        gamingEntry.setFocusable(true);
+        gamingEntry.setContentDescription("Exibir painel Gaming");
+        gamingEntry.setOnClickListener(view -> toggleGaming());
+        gamingEntry.setVisibility(View.GONE);
+        LinearLayout.LayoutParams gamingSize = new LinearLayout.LayoutParams(-2, dp(33));
+        gamingSize.setMarginStart(dp(4));
+        gamingSize.setMarginEnd(dp(6));
+        footer.addView(gamingEntry, gamingSize);
         assistantEntry = label("Assistente", 13, TEXT, true);
         GradientDrawable entrySurface = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xC140285E, 0xC11B2451});
@@ -457,6 +477,8 @@ public final class MainActivity extends Activity {
                 boolean musicEntrance = musicChanged(observedMusic, currentMusic);
                 observedMusic = currentMusic;
                 latestPcState = state;
+                JSONObject gaming = state.optJSONObject("gaming");
+                if (!isGameActive(gaming) || !value(gaming, "game").equals(selectedGame)) selectedGame = null;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
                 if (assistantPanel == null) {
                     render(state, currentMusic, musicEntrance);
@@ -921,6 +943,8 @@ public final class MainActivity extends Activity {
         ui.post(() -> {
             if (currentSession != session) return;
             markAssistantDisconnected();
+            selectedGame = null;
+            gamingEntry.setVisibility(View.GONE);
             if (incompatible) {
                 showStatus("Versão incompatível", OFFLINE);
             } else {
@@ -954,6 +978,14 @@ public final class MainActivity extends Activity {
     }
 
     private void render(JSONObject state, JSONObject music, boolean musicEntrance) {
+        JSONObject gaming = state.optJSONObject("gaming");
+        boolean activeGame = isGameActive(gaming);
+        boolean viewingGaming = activeGame && selectedGame != null;
+        updateGamingEntry(activeGame && music != null, viewingGaming);
+        if (viewingGaming) {
+            showScenes("jogo", Collections.singletonList(gamingScene(gaming)));
+            return;
+        }
         if (music != null) {
             JSONObject capabilities = music.optJSONObject("controls");
             String presentation = join(value(music, "track"), value(music, "title"), value(music, "artist"),
@@ -995,14 +1027,7 @@ public final class MainActivity extends Activity {
         }
 
         List<Scene> activity = new ArrayList<>();
-        JSONObject gaming = state.optJSONObject("gaming");
-        if (gaming != null && gaming.optBoolean("active")) {
-            String name = value(gaming, "game");
-            String stats = join(metric(gaming, "cpu", "CPU ", "%"), metric(gaming, "gpu", "GPU ", "%"),
-                metric(gaming, "ram", "RAM ", "%"), metric(gaming, "fps", "", " FPS"));
-            activity.add(new Scene("jogo", join(name, stats),
-                () -> card(name.isEmpty() ? "Modo Gaming" : name, stats, GAMING, false)));
-        }
+        if (activeGame) activity.add(gamingScene(gaming));
         JSONArray devices = state.optJSONArray("devices");
         if (devices != null) {
             for (int index = 0; index < devices.length(); index++) {
@@ -1022,6 +1047,34 @@ public final class MainActivity extends Activity {
         } else {
             showScenes("atividade", activity);
         }
+    }
+
+    private static boolean isGameActive(JSONObject gaming) {
+        return gaming != null && gaming.optBoolean("active");
+    }
+
+    private void updateGamingEntry(boolean available, boolean viewingGaming) {
+        gamingEntry.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (!available) return;
+        String label = viewingGaming ? "Música" : "Gaming";
+        if (label.contentEquals(gamingEntry.getText())) return;
+        gamingEntry.setText(label);
+        gamingEntry.setContentDescription(viewingGaming ? "Voltar à música" : "Exibir painel Gaming");
+    }
+
+    private void toggleGaming() {
+        if (assistantPanel != null || latestPcState == null || observedMusic == null) return;
+        JSONObject gaming = latestPcState.optJSONObject("gaming");
+        if (!isGameActive(gaming)) return;
+        selectedGame = selectedGame == null ? value(gaming, "game") : null;
+        render(latestPcState, observedMusic, false);
+    }
+
+    private Scene gamingScene(JSONObject gaming) {
+        return new Scene("jogo", "", () -> {
+            gamingPanel = new GamingPanel(this, landscape, gaming);
+            return gamingPanel;
+        }, () -> gamingPanel.setGaming(gaming));
     }
 
     private LinearLayout musicCard(JSONObject music, JSONObject capabilities) {
@@ -1285,12 +1338,14 @@ public final class MainActivity extends Activity {
         boolean changed = !key.equals(shownKey);
         boolean idle = "clock".equals(key);
         boolean music = "musica".equals(key);
+        boolean gaming = "jogo".equals(key);
         boolean football = "evento".equals(key) || key.startsWith("placar-");
         compactHeader.setVisibility(usesCompactHeader(key) ? View.VISIBLE : View.GONE);
         if (!music) {
             musicPanel = null;
             visibleArtworkPath = null;
         }
+        if (!gaming) gamingPanel = null;
         if (!football) {
             footballPanel = null;
             footballContent = null;
@@ -1310,11 +1365,12 @@ public final class MainActivity extends Activity {
         }
         shownKey = key;
         shownContent = content;
-        if (music || football) updateClock();
+        if (music || gaming || football) updateClock();
     }
 
     private static boolean usesCompactHeader(String key) {
-        return key != null && ("musica".equals(key) || "evento".equals(key) || key.startsWith("placar-"));
+        return key != null && ("musica".equals(key) || "jogo".equals(key)
+            || "evento".equals(key) || key.startsWith("placar-"));
     }
 
     private LinearLayout card(String title, String detail, int accent, boolean highlighted) {
