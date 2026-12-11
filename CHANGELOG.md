@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.2.1
+- **Android 1.3.3** mantém o player na tela enquanto o Windows envia uma faixa, inclusive durante a pausa. Na entrada, a capa aparece sozinha, desliza pro lado do título e dá lugar ao painel completo.
+- O menu **Atualizações** na bandeja do Windows oferece a busca de versões e mostra a porcentagem e a etapa do download e instalação mesmo no modo celular.
+
 ## Android v1.3.2
 - Entrada animada na tela de mídia com destaque inicial na capa, seguida dos dados da faixa e controles.
 - A entrada acontece no início, ao retomar a reprodução ou na troca de faixa. A animação respeita a configuração do Android.

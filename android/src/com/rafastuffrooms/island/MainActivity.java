@@ -83,6 +83,7 @@ public final class MainActivity extends Activity {
     private static final int OFFLINE = 0xFFE4BCD9;
     private static final int GAMING = 0xFF8EDCFF;
     private static final long ROTATION_MS = 12_000;
+    private static final long MEDIA_GAP_GRACE_MS = 2200;
     private static final Locale BRAZIL = new Locale("pt", "BR");
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -132,6 +133,7 @@ public final class MainActivity extends Activity {
     private LinearLayout stage;
     private JSONObject latestPcState;
     private JSONObject observedMusic;
+    private long lastMediaSnapshotAt;
     private AssistantSession assistantSession = new AssistantSession();
     private AssistantPanel assistantPanel;
     private boolean assistantBusy;
@@ -442,12 +444,12 @@ public final class MainActivity extends Activity {
             ui.post(() -> {
                 if (currentSession != session) return;
                 boolean connected = latestPcState != null;
-                JSONObject currentMusic = state.optJSONObject("music");
-                boolean musicEntrance = playbackStarted(observedMusic, currentMusic);
+                JSONObject currentMusic = musicForSnapshot(state.optJSONObject("music"));
+                boolean musicEntrance = musicChanged(observedMusic, currentMusic);
                 observedMusic = currentMusic;
                 latestPcState = state;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
-                if (assistantPanel == null) render(state, musicEntrance);
+                if (assistantPanel == null) render(state, currentMusic, musicEntrance);
                 else if (!connected && !assistantBusy) loadAssistantSettings();
             });
         } catch (IOException | org.json.JSONException error) {
@@ -649,7 +651,7 @@ public final class MainActivity extends Activity {
         syncVoice();
         dashboard.setVisibility(View.VISIBLE);
         if (latestPcState == null) showIdle();
-        else render(latestPcState, false);
+        else render(latestPcState, observedMusic, false);
         updateClock();
     }
 
@@ -884,10 +886,21 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private static boolean playbackStarted(JSONObject previous, JSONObject current) {
+    private JSONObject musicForSnapshot(JSONObject current) {
+        long now = SystemClock.elapsedRealtime();
+        if (!value(current, "title").isEmpty()) {
+            lastMediaSnapshotAt = now;
+            return current;
+        }
+        // Windows may briefly publish an empty value while its media session updates.
+        return observedMusic != null && now - lastMediaSnapshotAt < MEDIA_GAP_GRACE_MS ? observedMusic : null;
+    }
+
+    private static boolean musicChanged(JSONObject previous, JSONObject current) {
         String title = value(current, "title");
-        if (title.isEmpty() || !current.optBoolean("playing")) return false;
-        if (previous == null || !previous.optBoolean("playing")) return true;
+        if (title.isEmpty()) return false;
+        if (current.optBoolean("playing") && (previous == null || !previous.optBoolean("playing"))) return true;
+        if (previous == null) return false;
         String track = value(current, "track");
         String previousTrack = value(previous, "track");
         if (!track.isEmpty() && !previousTrack.isEmpty()) return !track.equals(previousTrack);
@@ -896,7 +909,17 @@ public final class MainActivity extends Activity {
             || !value(current, "service").equals(value(previous, "service"));
     }
 
-    private void render(JSONObject state, boolean musicEntrance) {
+    private void render(JSONObject state, JSONObject music, boolean musicEntrance) {
+        if (music != null) {
+            JSONObject capabilities = music.optJSONObject("controls");
+            String presentation = join(value(music, "track"), value(music, "title"), value(music, "artist"),
+                value(music, "service"), capabilities == null ? "" : capabilities.toString());
+            showScenes("musica", Collections.singletonList(
+                new Scene("musica", presentation, () -> musicCard(music, capabilities))));
+            updateMusic(music);
+            if (musicEntrance) musicPanel.playEntrance();
+            return;
+        }
         JSONObject event = state.optJSONObject("event");
         if (hasScore(event)) {
             showScenes("evento", Collections.singletonList(
@@ -928,15 +951,6 @@ public final class MainActivity extends Activity {
         }
 
         List<Scene> activity = new ArrayList<>();
-        JSONObject music = state.optJSONObject("music");
-        JSONObject capabilities = music == null ? null : music.optJSONObject("controls");
-        if (!value(music, "title").isEmpty() && (music.optBoolean("playing")
-            || "musica".equals(shownKey) || allowed(capabilities, "playPause"))) {
-            String presentation = join(value(music, "track"), value(music, "title"), value(music, "artist"),
-                value(music, "service"), capabilities == null ? "" : capabilities.toString());
-            activity.add(new Scene("musica", presentation, () -> musicCard(music, capabilities)));
-        }
-
         JSONObject gaming = state.optJSONObject("gaming");
         if (gaming != null && gaming.optBoolean("active")) {
             String name = value(gaming, "game");
@@ -962,16 +976,7 @@ public final class MainActivity extends Activity {
         if (activity.isEmpty()) {
             showIdle();
         } else {
-            if (musicEntrance && "musica".equals(activity.get(0).key)) {
-                selectedGroup = "atividade";
-                selectedKey = "musica";
-                selectedAt = SystemClock.elapsedRealtime();
-            }
             showScenes("atividade", activity);
-            if (musicPanel != null && "musica".equals(shownKey)) {
-                updateMusic(music);
-                if (musicEntrance) musicPanel.playEntrance();
-            }
         }
     }
 

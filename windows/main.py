@@ -38,7 +38,7 @@ from config import (
     save_config,
     set_startup_enabled,
 )
-from updater import check_available_update, check_for_update
+from update_ui import UpdateCenter
 
 if getattr(sys, "frozen", False):
     RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
@@ -953,58 +953,13 @@ def main():
 
     menu.aboutToShow.connect(sync_tray_menu)
 
-    update_lock = threading.Lock()
-    apply_update_action = menu.addAction("Atualizar agora")
-    apply_update_action.setVisible(False)
-
-    def start_update_install():
-        if "--smoke" in sys.argv:
-            return
-        if not update_lock.acquire(blocking=False):
-            return
-
-        def worker():
-            try:
-                install_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else RESOURCE_ROOT
-                def on_progress(**payload):
-                    bridge.updateProgress.emit(payload)
-                if check_for_update(RESOURCE_ROOT, install_dir, progress_cb=on_progress):
-                    bridge.updateFinished.emit()
-            finally:
-                update_lock.release()
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    bridge.on_apply_update = start_update_install
-    apply_update_action.triggered.connect(start_update_install)
-
-    def on_update_found(ver):
-        if str(ver).lstrip("vV") == str(installed_version).lstrip("vV") and not settings.get("updates", {}).get("force_update", False):
-            apply_update_action.setVisible(False)
-            return
-        apply_update_action.setText(f"Atualizar para v{ver} agora")
-        apply_update_action.setVisible(True)
-
-    bridge.updateAvailable.connect(on_update_found)
-
-    def trigger_update_check():
-        if "--smoke" in sys.argv:
-            return
-        if not update_lock.acquire(blocking=False):
-            return
-
-        def worker():
-            try:
-                info = check_available_update(RESOURCE_ROOT)
-                if info and info.get("version"):
-                    bridge.updateAvailable.emit(info["version"])
-            finally:
-                update_lock.release()
-
-        threading.Thread(target=worker, daemon=True).start()
-
+    install_dir = Path(sys.executable).parent if getattr(sys, "frozen", False) else RESOURCE_ROOT
+    updates = UpdateCenter(menu, installed_version, RESOURCE_ROOT, install_dir)
+    bridge.on_apply_update = updates.install
+    updates.available.connect(bridge.updateAvailable)
+    updates.progress.connect(bridge.updateProgress)
+    updates.finished.connect(bridge.updateFinished)
     bridge.updateFinished.connect(lambda: QTimer.singleShot(600, app.quit))
-    menu.addAction("Verificar atualizações agora", trigger_update_check)
     menu.addAction("Sair", app.quit)
     tray.setContextMenu(menu)
     tray.setToolTip(f"Rafa Stuff Rooms • Island v{installed_version}")
@@ -1052,10 +1007,10 @@ def main():
     config_timer.start(800)
 
     update_timer = QTimer()
-    update_timer.timeout.connect(trigger_update_check)
+    update_timer.timeout.connect(updates.check)
     if "--smoke" not in sys.argv:
         update_timer.start(30 * 60 * 1000)
-        QTimer.singleShot(5000, trigger_update_check)
+        QTimer.singleShot(5000, updates.check)
     stopping = threading.Event()
     if "--smoke" in sys.argv:
         QTimer.singleShot(250, app.quit)

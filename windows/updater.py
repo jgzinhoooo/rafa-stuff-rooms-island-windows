@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import monotonic
 import urllib.error
 import urllib.request
 import zipfile
@@ -222,31 +223,46 @@ def _schedule_replace(install_dir, stage_dir, temp_dir, remote_version):
     )
 
 
-def check_available_update(resource_root):
-    """Check GitHub for a newer release without downloading or restarting."""
+def check_update_status(resource_root, *, manual=False):
+    """Check GitHub for a newer Windows release without downloading or restarting."""
     if os.name != "nt":
-        return None
+        return {"status": "error", "message": "O atualizador só está disponível no Windows."}
     settings = load_config()
     updates = settings.get("updates", {})
-    if not updates.get("auto_update", True):
-        return None
+    if not manual and not updates.get("auto_update", True):
+        return {"status": "disabled", "message": "Verificação automática desativada."}
     force_update = bool(updates.get("force_update", False))
     try:
         release, asset = _latest_release()
         if not release or not asset:
-            return None
+            return {"status": "error", "message": "O GitHub não retornou um pacote do Island para Windows."}
         current = _current_version(resource_root)
         remote = str(release.get("tag_name", "")).lstrip("vV")
-        if _version_key(remote) < _version_key(current):
-            return None
-        if _version_key(remote) == _version_key(current) and not force_update:
-            return None
+        if _version_key(remote) < _version_key(current) or (
+            _version_key(remote) == _version_key(current) and not force_update
+        ):
+            return {"status": "current", "message": f"A versão {current} já está atualizada."}
         state = _read_state()
         if not force_update and remote in state.get("failed_versions", []):
-            return None
-        return {"version": remote, "url": asset.get("browser_download_url", ""), "notes": str(release.get("body", "")).strip()}
-    except (OSError, ValueError, TypeError, urllib.error.URLError):
-        return None
+            return {
+                "status": "blocked", "version": remote,
+                "message": f"A versão {remote} foi bloqueada pelo atualizador após uma falha anterior.",
+            }
+        return {
+            "status": "available", "version": remote, "url": asset.get("browser_download_url", ""),
+            "notes": str(release.get("body", "")).strip(),
+        }
+    except (OSError, ValueError, TypeError, urllib.error.URLError) as exc:
+        _log(f"[updater] erro ao consultar releases: {exc}")
+        return {"status": "error", "message": "Não foi possível consultar o GitHub. Tente novamente."}
+
+
+def check_available_update(resource_root):
+    """Compatibility wrapper for callers that only need an available release."""
+    status = check_update_status(resource_root)
+    if status.get("status") == "available":
+        return {key: status[key] for key in ("version", "url", "notes")}
+    return None
 
 
 def fetch_release_logs(limit=10):
@@ -287,20 +303,9 @@ def fetch_release_logs(limit=10):
     return []
 
 
-def check_for_update(resource_root, install_dir, progress_cb=None):
+def check_for_update(resource_root, install_dir, progress_cb=None, *, manual=False):
     """Download a newer public release, validate it, and schedule a safe replacement with rollback."""
-    if os.name != "nt":
-        return False
-    if not (Path(install_dir) / "Island.exe").is_file():
-        return False
-
-    settings = load_config()
-    updates = settings.get("updates", {})
-    if not updates.get("auto_update", True):
-        return False
-    force_update = bool(updates.get("force_update", False))
-
-    def report(active, progress=0.0, version="", stage="download"):
+    def report(active, progress=0.0, version="", stage="download", **details):
         if progress_cb:
             try:
                 progress_cb(
@@ -308,33 +313,46 @@ def check_for_update(resource_root, install_dir, progress_cb=None):
                     progress=max(0.0, min(1.0, float(progress))),
                     version=str(version or ""),
                     stage=stage,
+                    **details,
                 )
             except Exception:
                 pass
 
+    if os.name != "nt" or not (Path(install_dir) / "Island.exe").is_file():
+        report(False, stage="error", message="O atualizador precisa de uma instalação do Island para Windows.")
+        return False
+    settings = load_config()
+    updates = settings.get("updates", {})
+    if not manual and not updates.get("auto_update", True):
+        return False
+    force_update = bool(updates.get("force_update", False))
+
     remote = ""
+    temp_dir = None
+    applying = False
     try:
         release, asset = _latest_release()
         if not release or not asset:
+            report(False, stage="error", message="O GitHub não retornou um pacote do Island para Windows.")
             return False
 
         current = _current_version(resource_root)
         remote = str(release.get("tag_name", "")).lstrip("vV")
-        if _version_key(remote) < _version_key(current):
-            return False
-        if _version_key(remote) == _version_key(current) and not force_update:
+        if _version_key(remote) < _version_key(current) or (
+            _version_key(remote) == _version_key(current) and not force_update
+        ):
+            report(False, version=current, stage="current", message=f"A versão {current} já está atualizada.")
             return False
 
         state = _read_state()
         if not force_update and remote in state.get("failed_versions", []):
             _log(f"[updater] ignorando versão {remote} marcada com falha anterior")
+            report(False, version=remote, stage="blocked", message=f"A versão {remote} foi bloqueada após uma falha anterior.")
             return False
 
         if force_update:
             settings["updates"]["force_update"] = False
             save_config(settings)
-
-        report(True, 0.02, remote, "download")
 
         temp_dir = Path(tempfile.mkdtemp(prefix="island-update-"))
         archive = temp_dir / "Island-Windows.zip"
@@ -345,10 +363,13 @@ def check_for_update(resource_root, install_dir, progress_cb=None):
         )
         total_size = int(asset.get("size") or 0)
         downloaded = 0
+        report(True, 0, remote, "download", downloaded=0, total_bytes=total_size)
         with urllib.request.urlopen(request, timeout=180) as response:
             header_len = response.headers.get("Content-Length")
             if header_len and header_len.isdigit():
                 total_size = int(header_len)
+            last_report = monotonic()
+            report(True, 0, remote, "download", downloaded=0, total_bytes=total_size)
             with archive.open("wb") as out:
                 while True:
                     chunk = response.read(65536)
@@ -356,42 +377,46 @@ def check_for_update(resource_root, install_dir, progress_cb=None):
                         break
                     out.write(chunk)
                     downloaded += len(chunk)
-                    if total_size > 0:
-                        frac = min(1.0, downloaded / total_size)
-                        report(True, 0.80 * frac, remote, "download")
+                    if monotonic() - last_report >= 0.1:
+                        fraction = downloaded / total_size if total_size > 0 else 0
+                        report(True, 0.80 * fraction, remote, "download",
+                               downloaded=downloaded, total_bytes=total_size)
+                        last_report = monotonic()
+        report(True, 0.80, remote, "download", downloaded=downloaded, total_bytes=total_size)
 
-        report(True, 0.82, remote, "install")
+        report(True, 0.82, remote, "install", step="checksum")
         if not _verify_sha256(release, archive):
             _record_failed_version(remote, "checksum SHA-256 inválido")
-            shutil.rmtree(temp_dir, ignore_errors=True)
-            report(False, 0.0, remote, "error")
+            report(False, 0.0, remote, "blocked", message="A verificação de integridade do pacote falhou.")
             return False
 
-        report(True, 0.88, remote, "install")
+        report(True, 0.88, remote, "install", step="extract")
         with zipfile.ZipFile(archive) as package:
             bad_file = package.testzip()
             if bad_file is not None:
                 _record_failed_version(remote, f"zip corrompido em {bad_file}")
-                shutil.rmtree(temp_dir, ignore_errors=True)
-                report(False, 0.0, remote, "error")
+                report(False, 0.0, remote, "blocked", message="O pacote baixado está corrompido.")
                 return False
             package.extractall(stage_dir)
 
-        report(True, 0.94, remote, "install")
+        report(True, 0.94, remote, "install", step="smoke")
         ok, reason = _validate_stage(stage_dir)
         if not ok:
             _record_failed_version(remote, reason)
-            shutil.rmtree(temp_dir, ignore_errors=True)
-            report(False, 0.0, remote, "error")
+            report(False, 0.0, remote, "blocked", message="A nova versão falhou no teste de abertura. A instalação atual foi preservada.")
             return False
 
-        report(True, 1.0, remote, "done")
         _schedule_replace(Path(install_dir), stage_dir, temp_dir, remote)
+        applying = True
+        report(True, 1.0, remote, "done", step="restart")
         return True
     except (OSError, ValueError, TypeError, urllib.error.URLError, zipfile.BadZipFile) as exc:
         _log(f"[updater] erro ao verificar atualização: {exc}")
-        report(False, 0.0, remote, "error")
+        report(False, 0.0, remote, "error", message="Não foi possível preparar a atualização. Consulte os logs ou tente novamente.")
         return False
+    finally:
+        if temp_dir is not None and not applying and temp_dir.resolve().parent == Path(tempfile.gettempdir()).resolve():
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

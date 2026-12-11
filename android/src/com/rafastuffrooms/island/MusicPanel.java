@@ -47,6 +47,8 @@ final class MusicPanel extends LinearLayout {
     private static final int MUTED = 0xFFBFBFD9;
     private static final int LAVENDER = 0xFFCDB5FF;
     private static final int TICKS = 1000;
+    private static final long COVER_TRAVEL = 290;
+    private static final long PLAYER_REVEAL = 650;
 
     private final boolean landscape;
     private final GlassSurface glass;
@@ -67,6 +69,9 @@ final class MusicPanel extends LinearLayout {
     private double length;
     private boolean dragging;
     private boolean entrancePending;
+    private boolean clippingRelaxed;
+    private boolean panelClippedChildren;
+    private boolean contentClippedChildren;
     private AnimatorSet entrance;
 
     MusicPanel(Context context, boolean landscape, String service, String title, String artist,
@@ -77,7 +82,7 @@ final class MusicPanel extends LinearLayout {
         this.landscape = landscape;
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        glass = new GlassSurface(dp(landscape ? 34 : 28), dp(1), dp(144), dp(55));
+        glass = new GlassSurface(dp(landscape ? 34 : 28), dp(1));
         setBackground(glass);
         int outer = dp(landscape ? 24 : 17);
         setPadding(outer, outer, outer, dp(landscape ? 15 : 16));
@@ -206,7 +211,7 @@ final class MusicPanel extends LinearLayout {
         cancelEntrance();
         if (!ValueAnimator.areAnimatorsEnabled()) return;
         entrancePending = true;
-        glass.setExpansion(0f);
+        glass.setAlpha(0);
         cover.setAlpha(0f);
         for (View view : revealViews()) view.setAlpha(0f);
         beginEntranceWhenReady();
@@ -258,48 +263,54 @@ final class MusicPanel extends LinearLayout {
         }
         float dx = getWidth() * .5f - content.getLeft() - cover.getLeft() - cover.getWidth() * .5f;
         float dy = getHeight() * .5f - content.getTop() - cover.getTop() - cover.getHeight() * .5f;
-        float small = Math.min(.65f, (float) dp(39) / cover.getWidth());
-        float popped = Math.min(.86f, small + .26f);
+        float popped = landscape ? .90f : .84f;
+        float small = popped * .72f;
+        panelClippedChildren = getClipChildren();
+        contentClippedChildren = content.getClipChildren();
+        clippingRelaxed = true;
+        setClipChildren(false);
+        content.setClipChildren(false);
         cover.setTranslationX(dx);
         cover.setTranslationY(dy);
         cover.setScaleX(small);
         cover.setScaleY(small);
 
-        ValueAnimator expansion = ValueAnimator.ofFloat(0f, 1f);
-        expansion.setDuration(470);
-        expansion.setInterpolator(new DecelerateInterpolator(1.45f));
-        expansion.addUpdateListener(animation -> glass.setExpansion((float) animation.getAnimatedValue()));
-
         ObjectAnimator pop = ObjectAnimator.ofPropertyValuesHolder(cover,
             PropertyValuesHolder.ofFloat(View.SCALE_X, small, popped),
             PropertyValuesHolder.ofFloat(View.SCALE_Y, small, popped));
-        pop.setDuration(200);
+        pop.setDuration(180);
         pop.setInterpolator(new OvershootInterpolator(1.35f));
         ObjectAnimator slide = ObjectAnimator.ofPropertyValuesHolder(cover,
             PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx, 0f),
             PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy, 0f),
             PropertyValuesHolder.ofFloat(View.SCALE_X, popped, 1f),
             PropertyValuesHolder.ofFloat(View.SCALE_Y, popped, 1f));
-        slide.setDuration(300);
+        slide.setStartDelay(COVER_TRAVEL - pop.getDuration());
+        slide.setDuration(290);
         slide.setInterpolator(new DecelerateInterpolator(1.5f));
         AnimatorSet coverMotion = new AnimatorSet();
         coverMotion.playSequentially(pop, slide);
 
         ObjectAnimator coverFade = ObjectAnimator.ofFloat(cover, View.ALPHA, 0f, 1f);
-        coverFade.setStartDelay(25);
-        coverFade.setDuration(145);
+        coverFade.setDuration(105);
         coverFade.setInterpolator(new DecelerateInterpolator());
 
+        ValueAnimator playerFade = ValueAnimator.ofInt(0, 255);
+        playerFade.setStartDelay(PLAYER_REVEAL);
+        playerFade.setDuration(220);
+        playerFade.setInterpolator(new DecelerateInterpolator());
+        playerFade.addUpdateListener(animation -> glass.setAlpha((int) animation.getAnimatedValue()));
+
         ArrayList<Animator> stages = new ArrayList<>();
-        stages.add(expansion);
         stages.add(coverMotion);
         stages.add(coverFade);
-        stages.add(reveal(source, 275, dp(landscape ? 16 : 8), landscape));
-        stages.add(reveal(heading, 315, dp(landscape ? 22 : 10), landscape));
-        if (subtitle != null) stages.add(reveal(subtitle, 390, dp(9), false));
-        stages.add(reveal(timeline, 470, dp(8), false));
-        stages.add(reveal(controls, 475, dp(9), false));
-        stages.add(reveal(controlNotice, 475, dp(9), false));
+        stages.add(reveal(heading, COVER_TRAVEL + 50, dp(landscape ? 22 : 10), landscape));
+        stages.add(playerFade);
+        stages.add(reveal(source, PLAYER_REVEAL + 20, dp(7), false));
+        if (subtitle != null) stages.add(reveal(subtitle, PLAYER_REVEAL + 35, dp(9), false));
+        stages.add(reveal(timeline, PLAYER_REVEAL + 65, dp(8), false));
+        stages.add(reveal(controls, PLAYER_REVEAL + 100, dp(9), false));
+        stages.add(reveal(controlNotice, PLAYER_REVEAL + 100, dp(9), false));
 
         AnimatorSet active = new AnimatorSet();
         entrance = active;
@@ -332,7 +343,12 @@ final class MusicPanel extends LinearLayout {
     }
 
     private void restoreEntranceViews() {
-        glass.setExpansion(1f);
+        glass.setAlpha(255);
+        if (clippingRelaxed) {
+            setClipChildren(panelClippedChildren);
+            content.setClipChildren(contentClippedChildren);
+            clippingRelaxed = false;
+        }
         cover.setScaleX(1f);
         cover.setScaleY(1f);
         cover.setAlpha(1f);
@@ -593,24 +609,13 @@ final class MusicPanel extends LinearLayout {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF area = new RectF();
-        private final RectF expandingArea = new RectF();
         private final float radius;
-        private final float compactWidth;
-        private final float compactHeight;
-        private float expansion = 1f;
+        private int opacity = 255;
 
-        GlassSurface(float radius, float border, float compactWidth, float compactHeight) {
+        GlassSurface(float radius, float border) {
             this.radius = radius;
-            this.compactWidth = compactWidth;
-            this.compactHeight = compactHeight;
             edge.setStyle(Paint.Style.STROKE);
             edge.setStrokeWidth(border);
-        }
-
-        void setExpansion(float value) {
-            if (expansion == value) return;
-            expansion = value;
-            invalidateSelf();
         }
 
         @Override protected void onBoundsChange(Rect bounds) {
@@ -627,27 +632,20 @@ final class MusicPanel extends LinearLayout {
         }
 
         @Override public void draw(Canvas canvas) {
-            if (expansion == 1f) {
-                canvas.drawRoundRect(area, radius, radius, fill);
-                canvas.drawRoundRect(area, radius, radius, edge);
-                return;
-            }
-            float startWidth = Math.min(area.width(), compactWidth);
-            float startHeight = Math.min(area.height(), compactHeight);
-            float insetX = (area.width() - startWidth) * (1f - expansion) * .5f;
-            float insetY = (area.height() - startHeight) * (1f - expansion) * .5f;
-            expandingArea.set(area);
-            expandingArea.inset(insetX, insetY);
-            float corner = startHeight * .5f * (1f - expansion) + radius * expansion;
-            canvas.drawRoundRect(expandingArea, corner, corner, fill);
-            canvas.drawRoundRect(expandingArea, corner, corner, edge);
+            if (opacity == 0) return;
+            canvas.drawRoundRect(area, radius, radius, fill);
+            canvas.drawRoundRect(area, radius, radius, edge);
         }
 
         @Override public void setAlpha(int alpha) {
+            if (opacity == alpha) return;
+            opacity = alpha;
             fill.setAlpha(alpha);
             edge.setAlpha(alpha);
             invalidateSelf();
         }
+
+        @Override public int getAlpha() { return opacity; }
 
         @Override public void setColorFilter(ColorFilter filter) {
             fill.setColorFilter(filter);
