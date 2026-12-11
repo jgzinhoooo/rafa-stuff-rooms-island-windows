@@ -2,6 +2,7 @@ import asyncio
 import base64
 import ctypes
 import difflib
+import gc
 import hashlib
 import unicodedata
 import json
@@ -539,6 +540,7 @@ def main():
     view.rootContext().setContextProperty("islandBridge", bridge)
     view.rootContext().setContextProperty("islandConfig", settings)
     view.rootContext().setContextProperty("islandVersion", installed_version)
+    view.rootContext().setContextProperty("islandSmokeTest", "--smoke" in sys.argv)
     view.setResizeMode(QQuickView.SizeViewToRootObject)
     view.setSource(QUrl.fromLocalFile(str(dot)))
     if not view.rootObject():
@@ -732,7 +734,7 @@ def main():
         desktop_key_timer = QTimer()
         desktop_key_timer.timeout.connect(poll_desktop_keys)
         desktop_key_timer.start(60)
-    QTimer.singleShot(0, bridge.refresh_apps)
+        QTimer.singleShot(0, bridge.refresh_apps)
 
     def place(*args):
         _reposition()
@@ -956,6 +958,7 @@ def main():
     if phone is not None:
         phone.close()
     tray.hide()
+    view.setSource(QUrl())
     return result
 
 
@@ -973,4 +976,7 @@ def launch():
 
 
 if __name__ == "__main__":
-    sys.exit(launch())
+    exit_code = launch()
+    # Release Qt objects held by callback cycles before Python tears down Qt.
+    gc.collect()
+    sys.exit(exit_code)

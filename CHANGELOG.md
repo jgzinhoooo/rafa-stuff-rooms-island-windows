@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.0.8
+- Libera os objetos do Qt antes que o processo encerre e verifica a inicialização do executável antes de publicar o pacote.
+
 ## v2.0.7
 - **Modo celular por USB** na bandeja do Windows. A ilha oculta a janela no PC e envia placares, eventos de futebol, música, alertas, bateria e métricas de jogos para um painel no navegador do celular.
 - O painel e o Windows vêm no mesmo pacote. A conexão verifica a versão do protocolo e se recupera quando o PC volta a responder.

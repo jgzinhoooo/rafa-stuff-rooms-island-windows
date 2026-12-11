@@ -451,7 +451,7 @@ Item {
     }
     req.send()
  }
- Timer{interval:(r.matches.length || (r.upcomingFinal && r.finalSeconds===0))?5000:45000;running:true;repeat:true;triggeredOnStart:true;onTriggered:r.reloadScores()}
+ Timer{interval:(r.matches.length || (r.upcomingFinal && r.finalSeconds===0))?5000:45000;running:!islandSmokeTest;repeat:true;triggeredOnStart:true;onTriggered:r.reloadScores()}
  property double footballNow:Date.now()
  Timer { interval:1000; running:r.matches.length>0 || !!r.upcomingFinal; repeat:true; triggeredOnStart:true; onTriggered:r.footballNow=Date.now() }
  readonly property string matchClock: Scores.clockLabel(match,footballNow)
