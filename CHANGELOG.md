@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.3.2
+- Entrada animada na tela de mídia com destaque inicial na capa, seguida dos dados da faixa e controles.
+- A entrada acontece no início, ao retomar a reprodução ou na troca de faixa. A animação respeita a configuração do Android.
+
 ## v2.2.0
 - **Android 1.3.1** com Assistente. Configure um endpoint compatível com Chat Completions, o modelo e a própria chave no app.
 - O Windows envia as mensagens ao provedor escolhido por HTTPS e protege a chave para o usuário local.

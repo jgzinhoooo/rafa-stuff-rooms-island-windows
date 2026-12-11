@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
     private LinearLayout dashboard;
     private LinearLayout stage;
     private JSONObject latestPcState;
+    private JSONObject observedMusic;
     private AssistantSession assistantSession = new AssistantSession();
     private AssistantPanel assistantPanel;
     private boolean assistantBusy;
@@ -441,9 +442,12 @@ public final class MainActivity extends Activity {
             ui.post(() -> {
                 if (currentSession != session) return;
                 boolean connected = latestPcState != null;
+                JSONObject currentMusic = state.optJSONObject("music");
+                boolean musicEntrance = playbackStarted(observedMusic, currentMusic);
+                observedMusic = currentMusic;
                 latestPcState = state;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
-                if (assistantPanel == null) render(state);
+                if (assistantPanel == null) render(state, musicEntrance);
                 else if (!connected && !assistantBusy) loadAssistantSettings();
             });
         } catch (IOException | org.json.JSONException error) {
@@ -645,7 +649,7 @@ public final class MainActivity extends Activity {
         syncVoice();
         dashboard.setVisibility(View.VISIBLE);
         if (latestPcState == null) showIdle();
-        else render(latestPcState);
+        else render(latestPcState, false);
         updateClock();
     }
 
@@ -880,7 +884,19 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void render(JSONObject state) {
+    private static boolean playbackStarted(JSONObject previous, JSONObject current) {
+        String title = value(current, "title");
+        if (title.isEmpty() || !current.optBoolean("playing")) return false;
+        if (previous == null || !previous.optBoolean("playing")) return true;
+        String track = value(current, "track");
+        String previousTrack = value(previous, "track");
+        if (!track.isEmpty() && !previousTrack.isEmpty()) return !track.equals(previousTrack);
+        return !title.equals(value(previous, "title"))
+            || !value(current, "artist").equals(value(previous, "artist"))
+            || !value(current, "service").equals(value(previous, "service"));
+    }
+
+    private void render(JSONObject state, boolean musicEntrance) {
         JSONObject event = state.optJSONObject("event");
         if (hasScore(event)) {
             showScenes("evento", Collections.singletonList(
@@ -946,8 +962,16 @@ public final class MainActivity extends Activity {
         if (activity.isEmpty()) {
             showIdle();
         } else {
+            if (musicEntrance && "musica".equals(activity.get(0).key)) {
+                selectedGroup = "atividade";
+                selectedKey = "musica";
+                selectedAt = SystemClock.elapsedRealtime();
+            }
             showScenes("atividade", activity);
-            if (musicPanel != null && "musica".equals(shownKey)) updateMusic(music);
+            if (musicPanel != null && "musica".equals(shownKey)) {
+                updateMusic(music);
+                if (musicEntrance) musicPanel.playEntrance();
+            }
         }
     }
 

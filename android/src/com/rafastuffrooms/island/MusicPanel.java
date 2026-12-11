@@ -1,5 +1,11 @@
 package com.rafastuffrooms.island;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.PropertyValuesHolder;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
@@ -21,7 +27,10 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -29,6 +38,7 @@ import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.function.DoubleConsumer;
 
@@ -38,9 +48,16 @@ final class MusicPanel extends LinearLayout {
     private static final int LAVENDER = 0xFFCDB5FF;
     private static final int TICKS = 1000;
 
+    private final boolean landscape;
+    private final GlassSurface glass;
+    private final LinearLayout content;
     private final ImageView cover;
+    private final TextView source;
+    private final TextView heading;
+    private final TextView subtitle;
     private final ProgressBar progress;
     private final LinearLayout timeline;
+    private final LinearLayout controls;
     private final TextView elapsed;
     private final TextView duration;
     private final ImageButton toggle;
@@ -49,19 +66,23 @@ final class MusicPanel extends LinearLayout {
     private Bitmap displayedArtwork;
     private double length;
     private boolean dragging;
+    private boolean entrancePending;
+    private AnimatorSet entrance;
 
     MusicPanel(Context context, boolean landscape, String service, String title, String artist,
                boolean playing, double positionSeconds, double lengthSeconds, Bitmap artwork,
                Runnable previousAction, Runnable toggleAction, Runnable nextAction,
                Runnable repeatAction, DoubleConsumer seekAction) {
         super(context);
+        this.landscape = landscape;
         setOrientation(VERTICAL);
         setGravity(Gravity.CENTER_HORIZONTAL);
-        setBackground(new GlassSurface(dp(landscape ? 34 : 28), dp(1)));
+        glass = new GlassSurface(dp(landscape ? 34 : 28), dp(1), dp(144), dp(55));
+        setBackground(glass);
         int outer = dp(landscape ? 24 : 17);
         setPadding(outer, outer, outer, dp(landscape ? 15 : 16));
 
-        LinearLayout content = new LinearLayout(context);
+        content = new LinearLayout(context);
         content.setOrientation(landscape ? HORIZONTAL : VERTICAL);
         content.setGravity(landscape ? Gravity.CENTER_VERTICAL : Gravity.CENTER_HORIZONTAL);
         addView(content, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
@@ -85,11 +106,11 @@ final class MusicPanel extends LinearLayout {
         else detailSize.topMargin = dp(15);
         content.addView(details, detailSize);
 
-        TextView source = label(sourceName(service), 13, LAVENDER, true);
+        source = label(sourceName(service), 13, LAVENDER, true);
         source.setSingleLine(true);
         source.setEllipsize(TextUtils.TruncateAt.END);
         details.addView(source);
-        TextView heading = label(title, landscape ? 29 : 23, TEXT, true);
+        heading = label(title, landscape ? 29 : 23, TEXT, true);
         heading.setMaxLines(2);
         heading.setEllipsize(TextUtils.TruncateAt.END);
         heading.setGravity(landscape ? Gravity.START : Gravity.CENTER);
@@ -97,13 +118,15 @@ final class MusicPanel extends LinearLayout {
         headingSize.topMargin = dp(4);
         details.addView(heading, headingSize);
         if (artist != null && !artist.trim().isEmpty()) {
-            TextView subtitle = label(artist, landscape ? 17 : 15, MUTED, false);
+            subtitle = label(artist, landscape ? 17 : 15, MUTED, false);
             subtitle.setMaxLines(1);
             subtitle.setEllipsize(TextUtils.TruncateAt.END);
             subtitle.setGravity(landscape ? Gravity.START : Gravity.CENTER);
             LayoutParams subtitleSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             subtitleSize.topMargin = dp(2);
             details.addView(subtitle, subtitleSize);
+        } else {
+            subtitle = null;
         }
 
         timeline = new LinearLayout(context);
@@ -159,7 +182,7 @@ final class MusicPanel extends LinearLayout {
         duration.setFontFeatureSettings("tnum");
         times.addView(duration);
 
-        LinearLayout controls = new LinearLayout(context);
+        controls = new LinearLayout(context);
         controls.setGravity(Gravity.CENTER);
         LayoutParams controlsSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         controlsSize.topMargin = dp(landscape ? 16 : 12);
@@ -177,6 +200,149 @@ final class MusicPanel extends LinearLayout {
         noticeSize.topMargin = dp(12);
         addView(controlNotice, noticeSize);
         setPlayback(playing, positionSeconds, lengthSeconds);
+    }
+
+    void playEntrance() {
+        cancelEntrance();
+        if (!ValueAnimator.areAnimatorsEnabled()) return;
+        entrancePending = true;
+        glass.setExpansion(0f);
+        cover.setAlpha(0f);
+        for (View view : revealViews()) view.setAlpha(0f);
+        beginEntranceWhenReady();
+    }
+
+    void cancelEntrance() {
+        entrancePending = false;
+        if (entrance != null) {
+            AnimatorSet active = entrance;
+            entrance = null;
+            active.removeAllListeners();
+            active.cancel();
+        }
+        animate().cancel();
+        setAlpha(1f);
+        restoreEntranceViews();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        beginEntranceWhenReady();
+    }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        beginEntranceWhenReady();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelEntrance();
+        super.onDetachedFromWindow();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN && (entrancePending || entrance != null)) {
+            cancelEntrance();
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void beginEntranceWhenReady() {
+        if (!entrancePending || !isAttachedToWindow() || cover.getWidth() == 0 || cover.getHeight() == 0) {
+            return;
+        }
+        entrancePending = false;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            restoreEntranceViews();
+            return;
+        }
+        float dx = getWidth() * .5f - content.getLeft() - cover.getLeft() - cover.getWidth() * .5f;
+        float dy = getHeight() * .5f - content.getTop() - cover.getTop() - cover.getHeight() * .5f;
+        float small = Math.min(.65f, (float) dp(39) / cover.getWidth());
+        float popped = Math.min(.86f, small + .26f);
+        cover.setTranslationX(dx);
+        cover.setTranslationY(dy);
+        cover.setScaleX(small);
+        cover.setScaleY(small);
+
+        ValueAnimator expansion = ValueAnimator.ofFloat(0f, 1f);
+        expansion.setDuration(470);
+        expansion.setInterpolator(new DecelerateInterpolator(1.45f));
+        expansion.addUpdateListener(animation -> glass.setExpansion((float) animation.getAnimatedValue()));
+
+        ObjectAnimator pop = ObjectAnimator.ofPropertyValuesHolder(cover,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, small, popped),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, small, popped));
+        pop.setDuration(200);
+        pop.setInterpolator(new OvershootInterpolator(1.35f));
+        ObjectAnimator slide = ObjectAnimator.ofPropertyValuesHolder(cover,
+            PropertyValuesHolder.ofFloat(View.TRANSLATION_X, dx, 0f),
+            PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, dy, 0f),
+            PropertyValuesHolder.ofFloat(View.SCALE_X, popped, 1f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, popped, 1f));
+        slide.setDuration(300);
+        slide.setInterpolator(new DecelerateInterpolator(1.5f));
+        AnimatorSet coverMotion = new AnimatorSet();
+        coverMotion.playSequentially(pop, slide);
+
+        ObjectAnimator coverFade = ObjectAnimator.ofFloat(cover, View.ALPHA, 0f, 1f);
+        coverFade.setStartDelay(25);
+        coverFade.setDuration(145);
+        coverFade.setInterpolator(new DecelerateInterpolator());
+
+        ArrayList<Animator> stages = new ArrayList<>();
+        stages.add(expansion);
+        stages.add(coverMotion);
+        stages.add(coverFade);
+        stages.add(reveal(source, 275, dp(landscape ? 16 : 8), landscape));
+        stages.add(reveal(heading, 315, dp(landscape ? 22 : 10), landscape));
+        if (subtitle != null) stages.add(reveal(subtitle, 390, dp(9), false));
+        stages.add(reveal(timeline, 470, dp(8), false));
+        stages.add(reveal(controls, 475, dp(9), false));
+        stages.add(reveal(controlNotice, 475, dp(9), false));
+
+        AnimatorSet active = new AnimatorSet();
+        entrance = active;
+        active.playTogether(stages);
+        active.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator ended) {
+                if (entrance != ended) return;
+                entrance = null;
+                restoreEntranceViews();
+            }
+        });
+        active.start();
+    }
+
+    private ObjectAnimator reveal(View view, long delay, float offset, boolean horizontal) {
+        if (horizontal) view.setTranslationX(offset);
+        else view.setTranslationY(offset);
+        ObjectAnimator animator = ObjectAnimator.ofPropertyValuesHolder(view,
+            PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f),
+            PropertyValuesHolder.ofFloat(horizontal ? View.TRANSLATION_X : View.TRANSLATION_Y, offset, 0f));
+        animator.setStartDelay(delay);
+        animator.setDuration(220);
+        animator.setInterpolator(new DecelerateInterpolator(1.45f));
+        return animator;
+    }
+
+    private View[] revealViews() {
+        return subtitle == null ? new View[] {source, heading, timeline, controls, controlNotice}
+            : new View[] {source, heading, subtitle, timeline, controls, controlNotice};
+    }
+
+    private void restoreEntranceViews() {
+        glass.setExpansion(1f);
+        cover.setScaleX(1f);
+        cover.setScaleY(1f);
+        cover.setAlpha(1f);
+        cover.setTranslationX(0f);
+        cover.setTranslationY(0f);
+        for (View view : revealViews()) {
+            view.setAlpha(1f);
+            view.setTranslationX(0f);
+            view.setTranslationY(0f);
+        }
     }
 
     void setControlNotice(String message) {
@@ -427,12 +593,24 @@ final class MusicPanel extends LinearLayout {
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF area = new RectF();
+        private final RectF expandingArea = new RectF();
         private final float radius;
+        private final float compactWidth;
+        private final float compactHeight;
+        private float expansion = 1f;
 
-        GlassSurface(float radius, float border) {
+        GlassSurface(float radius, float border, float compactWidth, float compactHeight) {
             this.radius = radius;
+            this.compactWidth = compactWidth;
+            this.compactHeight = compactHeight;
             edge.setStyle(Paint.Style.STROKE);
             edge.setStrokeWidth(border);
+        }
+
+        void setExpansion(float value) {
+            if (expansion == value) return;
+            expansion = value;
+            invalidateSelf();
         }
 
         @Override protected void onBoundsChange(Rect bounds) {
@@ -449,8 +627,20 @@ final class MusicPanel extends LinearLayout {
         }
 
         @Override public void draw(Canvas canvas) {
-            canvas.drawRoundRect(area, radius, radius, fill);
-            canvas.drawRoundRect(area, radius, radius, edge);
+            if (expansion == 1f) {
+                canvas.drawRoundRect(area, radius, radius, fill);
+                canvas.drawRoundRect(area, radius, radius, edge);
+                return;
+            }
+            float startWidth = Math.min(area.width(), compactWidth);
+            float startHeight = Math.min(area.height(), compactHeight);
+            float insetX = (area.width() - startWidth) * (1f - expansion) * .5f;
+            float insetY = (area.height() - startHeight) * (1f - expansion) * .5f;
+            expandingArea.set(area);
+            expandingArea.inset(insetX, insetY);
+            float corner = startHeight * .5f * (1f - expansion) + radius * expansion;
+            canvas.drawRoundRect(expandingArea, corner, corner, fill);
+            canvas.drawRoundRect(expandingArea, corner, corner, edge);
         }
 
         @Override public void setAlpha(int alpha) {
