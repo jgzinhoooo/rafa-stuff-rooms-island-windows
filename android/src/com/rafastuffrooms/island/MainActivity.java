@@ -457,7 +457,7 @@ public final class MainActivity extends Activity {
         menu.setContentDescription("Abrir menu");
         menu.setGravity(Gravity.CENTER);
         menu.setFocusable(true);
-        menu.setOnClickListener(view -> openDrawer(currentDestination()));
+        menu.setOnClickListener(view -> openDrawer(Destination.SHORTCUTS));
         LinearLayout.LayoutParams menuSize = new LinearLayout.LayoutParams(dp(44), dp(44));
         menuSize.setMarginStart(dp(8));
         footer.addView(menu, menuSize);
@@ -480,6 +480,7 @@ public final class MainActivity extends Activity {
         activityRoot.addView(navigationDrawer, new FrameLayout.LayoutParams(-1, -1));
         shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         updateAssistantVisibility(latestPcState);
+        if (!assistantVisible()) showDashboard();
         attachDrawerContent();
         updateDrawer();
         updateClock();
@@ -1252,7 +1253,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if (shortcutsOpen) {
-            showShortcuts();
+            if (pcControlsOpen) showPcControls();
+            else showLauncher();
             return;
         }
         if (activeGame && selectedGame == null && music != null && music.optBoolean("playing")) {
@@ -1304,8 +1306,10 @@ public final class MainActivity extends Activity {
         if (drawerPreview == null) return false;
         switch (drawerPreview) {
             case SHORTCUTS:
+                showLauncher();
+                return true;
             case PC_CONTROLS:
-                showShortcuts();
+                showPcControls();
                 return true;
             case MULTIMEDIA:
                 if (music == null) return false;
@@ -1387,15 +1391,14 @@ public final class MainActivity extends Activity {
 
     private void showDashboard() {
         if (latestPcState != null) render(latestPcState, observedMusic);
-        else if (shortcutsOpen) showShortcuts();
+        else if (navigationDrawer != null && drawerPreview == Destination.SHORTCUTS) showLauncher();
+        else if (navigationDrawer != null && drawerPreview == Destination.PC_CONTROLS) showPcControls();
+        else if (shortcutsOpen && pcControlsOpen) showPcControls();
+        else if (shortcutsOpen) showLauncher();
         else showIdle();
     }
 
-    private void showShortcuts() {
-        if (pcControlsOpen) {
-            showPcControls();
-            return;
-        }
+    private void showLauncher() {
         if (launcherPanel == null) {
             nextLauncherRefreshAt = 0;
             launcherPanel = new LauncherShortcutsPanel(this, landscape, new LauncherShortcutsPanel.Host() {
@@ -1406,7 +1409,10 @@ public final class MainActivity extends Activity {
         if (!"atalhos".equals(shownKey)) {
             replaceScene("atalhos", "", launcherPanel);
         }
-        launcherPanel.setEmbedded(navigationDrawer != null);
+        boolean embedded = navigationDrawer != null;
+        launcherPanel.setEmbedded(embedded);
+        int verticalPadding = dp(embedded && landscape ? 3 : 12);
+        stage.setPadding(0, verticalPadding, 0, verticalPadding);
         syncLauncherCatalog();
         updateLauncherPanel();
     }
@@ -1422,7 +1428,7 @@ public final class MainActivity extends Activity {
     }
 
     private void syncLauncherCatalog() {
-        if (!resumed || latestPcState == null || assistantPanel != null || pcControlsOpen
+        if (!resumed || latestPcState == null || assistantVisible() || !"atalhos".equals(shownKey)
             || launcherCatalogInFlight || launcherRequests == null || launcherRequests.isShutdown()) return;
         long now = SystemClock.elapsedRealtime();
         if (now < nextLauncherRefreshAt) return;
@@ -1506,7 +1512,7 @@ public final class MainActivity extends Activity {
     }
 
     private void loadLauncherIcon(String id, String path) {
-        if (!resumed || latestPcState == null || launcherPanel == null || pcControlsOpen || assistantPanel != null
+        if (!resumed || latestPcState == null || launcherPanel == null || assistantVisible() || !"atalhos".equals(shownKey)
             || path == null || path.isEmpty() || !path.equals(launcherItemsById.get(id))) return;
         Bitmap cached = launcherIcons.get(path);
         if (cached != null) {
@@ -1530,7 +1536,7 @@ public final class MainActivity extends Activity {
     }
 
     private void launchShortcut(String id) {
-        if (!resumed || latestPcState == null || launcherPanel == null || pcControlsOpen || assistantPanel != null
+        if (!resumed || latestPcState == null || launcherPanel == null || assistantVisible() || !"atalhos".equals(shownKey)
             || launcherLaunchPending || !launcherItemsById.containsKey(id)
             || launcherRequests == null || launcherRequests.isShutdown()) return;
         long now = SystemClock.elapsedRealtime();

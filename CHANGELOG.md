@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.7.1
+- O menu abre em Atalhos, com a navegação lateral, Favoritos, busca e atalhos em grade.
+
 ## v2.6.0
 - **Android 1.7.0** com painel lateral neon e a aba Multimídia. Use **›** para abrir o painel sobre a tela e **‹** para fechar.
 - O modo automático prioriza os placares de futebol, mostra o relógio após um minuto de inatividade do PC e alterna entre Gaming e Multimídia quando há jogo e música tocando.
