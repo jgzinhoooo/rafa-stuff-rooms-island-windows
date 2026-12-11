@@ -8,12 +8,14 @@ import unicodedata
 import json
 import os
 from pathlib import Path
+from queue import Empty, Full, Queue
 import shutil
 import shlex
 import subprocess
 import sys
 import tempfile
 import threading
+from time import monotonic
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QIcon, QSurfaceFormat
@@ -63,6 +65,18 @@ class Bridge(QObject):
     on_apply_update = None
     on_set_launcher_focus = None
     on_set_pinned_team = None
+
+    def __init__(self):
+        super().__init__()
+        self.phone_media_commands = Queue(maxsize=8)
+        self.phone_artwork = None
+
+    def queue_phone_media(self, action, track, position):
+        try:
+            self.phone_media_commands.put_nowait((action, track, position, monotonic()))
+            return True
+        except Full:
+            return False
 
     @Slot(str, str)
     def act(self, command, player):
@@ -270,10 +284,11 @@ def _focus_player_app(player):
     )
 
 
-async def seek_to(seconds, player):
+async def seek_to(seconds, player, session=None):
     from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     try:
-        session = (await Manager.request_async()).get_current_session()
+        if session is None:
+            session = (await Manager.request_async()).get_current_session()
         if session and session.source_app_user_model_id == player:
             ticks = max(0, int(float(seconds) * 10_000_000))
             await session.try_change_playback_position_async(ticks)
@@ -281,11 +296,12 @@ async def seek_to(seconds, player):
         pass
 
 
-async def control(command, player):
+async def control(command, player, session=None):
     from winsdk.windows.media import MediaPlaybackAutoRepeatMode
     from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager as Manager
     try:
-        session = (await Manager.request_async()).get_current_session()
+        if session is None:
+            session = (await Manager.request_async()).get_current_session()
         if session and session.source_app_user_model_id == player:
             if command == "loop":
                 current = getattr(session.get_playback_info(), "auto_repeat_mode", None)
@@ -298,7 +314,9 @@ async def control(command, player):
                 return
             actions = {"Next": session.try_skip_next_async,
                        "Previous": session.try_skip_previous_async,
-                       "PlayPause": session.try_toggle_play_pause_async}
+                       "PlayPause": session.try_toggle_play_pause_async,
+                       "play": session.try_play_async,
+                       "pause": session.try_pause_async}
             await actions[command]()
     except (OSError, RuntimeError):
         pass
@@ -308,21 +326,67 @@ async def _read_thumbnail(props, art_path):
     from winsdk.windows.storage.streams import DataReader
     thumb = getattr(props, "thumbnail", None)
     if not thumb:
-        return ""
+        return "", b""
     try:
         stream = await thumb.open_read_async()
         size = int(stream.size)
         if size <= 0 or size > 8 * 1024 * 1024:
-            return ""
+            return "", b""
         reader = DataReader(stream.get_input_stream_at(0))
         await reader.load_async(size)
         buf = bytearray(size)
         reader.read_bytes(buf)
         art_path.parent.mkdir(parents=True, exist_ok=True)
-        art_path.write_bytes(bytes(buf))
-        return art_path.resolve().as_uri()
+        data = bytes(buf)
+        art_path.write_bytes(data)
+        return art_path.resolve().as_uri(), data
     except (OSError, RuntimeError, ValueError):
-        return ""
+        return "", b""
+
+
+def _artwork_type(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def _phone_media_controls(playback, playing, length, position):
+    controls = playback.controls
+    return {
+        "playPause": controls.is_play_pause_toggle_enabled or (
+            controls.is_pause_enabled if playing else controls.is_play_enabled
+        ),
+        "previous": controls.is_previous_enabled,
+        "next": controls.is_next_enabled,
+        "repeat": controls.is_repeat_enabled,
+        "seek": controls.is_playback_position_enabled
+        and 0 < length < 2**53 / 1_000_000 and position <= length + 2,
+    }
+
+
+async def _run_phone_media_command(commands, session, media, playback):
+    try:
+        action, track, position, enqueued = commands.get_nowait()
+    except Empty:
+        return
+    if monotonic() - enqueued > 5 or track != media["track"] or not media["phoneControls"].get(action):
+        return
+    player = media["service"]
+    if action == "seek":
+        if position <= media["length"]:
+            await seek_to(position, player, session)
+        return
+    actions = {"next": "Next", "previous": "Previous", "repeat": "loop", "playPause": "PlayPause"}
+    command = actions[action]
+    if action == "playPause" and not playback.controls.is_play_pause_toggle_enabled:
+        command = "pause" if media["playing"] else "play"
+    await control(command, player, session)
 
 
 def _query_bluetooth_batteries():
@@ -375,6 +439,7 @@ async def monitor(bridge, stopping):
     art_dir = APP_DIR / "media-art"
     last_track = ""
     last_art = ""
+    last_artwork = None
     bt_lock = threading.Lock()
     bt_devices = []
 
@@ -390,29 +455,42 @@ async def monitor(bridge, stopping):
 
     while not stopping.is_set():
         media = {}
+        phone_artwork = None
         try:
             session = (await Manager.request_async()).get_current_session()
             if session:
                 props = await session.try_get_media_properties_async()
                 clock = session.get_timeline_properties()
-                track_key = f"{session.source_app_user_model_id}|{props.title}|{props.artist}"
+                album = getattr(props, "album_title", "") or ""
+                track_key = json.dumps([session.source_app_user_model_id, props.title, props.artist, album])
+                digest = hashlib.sha256(track_key.encode("utf-8")).hexdigest()[:20]
                 if track_key != last_track or not last_art:
-                    digest = hashlib.sha256(track_key.encode("utf-8", errors="ignore")).hexdigest()[:16]
-                    last_art = await _read_thumbnail(props, art_dir / f"{digest}.img")
+                    last_art, data = await _read_thumbnail(props, art_dir / f"{digest}.img")
+                    mime = _artwork_type(data)
+                    last_artwork = (digest, data, mime) if mime else None
                     last_track = track_key
                 playback = session.get_playback_info()
                 repeat_mode = getattr(playback, "auto_repeat_mode", None)
                 loop_name = "Track" if repeat_mode == 2 else ("List" if repeat_mode == 1 else "None")
+                playing = int(playback.playback_status) == 4
+                length = clock.end_time.total_seconds()
+                position = clock.position.total_seconds()
+                phone_artwork = last_artwork
                 media = dict(service=session.source_app_user_model_id, title=props.title,
                              artist=props.artist,
-                             album=getattr(props, "album_title", "") or "",
+                             album=album,
                              art=last_art,
                              loop=loop_name,
-                             playing=int(playback.playback_status) == 4,
-                             length=clock.end_time.total_seconds(),
-                             position=clock.position.total_seconds())
+                             playing=playing,
+                             length=length,
+                             position=position,
+                             track=digest,
+                             phoneArt=f"/api/v1/media/art?track={digest}" if phone_artwork else "",
+                             phoneControls=_phone_media_controls(playback, playing, length, position))
+                await _run_phone_media_command(bridge.phone_media_commands, session, media, playback)
         except (OSError, RuntimeError):
             pass
+        bridge.phone_artwork = phone_artwork
         battery = psutil.sensors_battery()
         pc_pct = round(battery.percent) if battery else 100
         with bt_lock:
@@ -791,6 +869,7 @@ def main():
         nonlocal desktop_hidden
         if phone is not None:
             phone.snapshot = view.rootObject().property("phoneSnapshot").encode("utf-8")
+            phone.artwork = bridge.phone_artwork
         hide = force_phone_mode or (phone is not None and phone.android_connected())
         if hide == desktop_hidden:
             return
@@ -807,7 +886,7 @@ def main():
         nonlocal phone
         if phone is None:
             try:
-                phone = PhoneServer(ui / "phone.html")
+                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media)
             except OSError as exc:
                 return str(exc)
             sync_phone()

@@ -1,5 +1,10 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.1.0
+- **Android 1.2.0** com relógio, data e bateria do celular sobre um fundo de ondas violeta e azul.
+- A tela de música recebe capa, faixa, artista e progresso do Windows. Os controles disponíveis são enviados ao player pelo cabo USB.
+- O painel de futebol destaca o placar e exibe escudos, autores dos gols e estatísticas quando disponíveis.
+
 ## v2.0.9
 - O app Android exibe uma atividade por vez em tela cheia e aceita o celular deitado. Abrir o app por USB oculta a ilha no Windows, que volta alguns segundos após a desconexão.
 - O teste do executável valida a interface e a comunicação por USB antes de carregar a bandeja e iniciar os processos em segundo plano.

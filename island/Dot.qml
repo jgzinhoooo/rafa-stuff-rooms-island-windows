@@ -6,15 +6,19 @@ import QtQuick.Layouts
 import org.kde.kirigami as K
 import "Scores.js" as Scores
 import "LauncherIntel.js" as Intel
+import "PhoneFootball.js" as PhoneFootball
 Item {
  id:r
  property var s: ({media:{}})
+ property var phoneMatchDetails: ({})
  readonly property string phoneSnapshot: JSON.stringify({
     protocol: 1, version: islandVersion,
-    matches: matches.map(game => Object.assign({}, game, {clock: Scores.clockLabel(game, footballNow)})),
-    event: spotlight,
+    matches: matches.map(game => PhoneFootball.snapshot(game, phoneMatchDetails[game.id], Scores.clockLabel(game, footballNow))),
+    event: PhoneFootball.snapshot(spotlight, phoneMatchDetails[spotlight?.id], Scores.clockLabel(spotlight, footballNow)),
     music: {title: s.media.title, artist: s.media.artist, playing: s.media.playing,
-            position: playhead, length: liveMedia ? null : s.media.length},
+            position: playhead, length: liveMedia ? null : s.media.length,
+            service: s.media.service, album: s.media.album, track: s.media.track,
+            art: s.media.phoneArt, repeat: s.media.loop, controls: s.media.phoneControls},
     devices: s.devices, gaming: s.gaming, alert: stormMessage
  })
  property var appLaunchers: [
@@ -337,6 +341,10 @@ Item {
       if(req.status!==200 || !matches.some(m=>m.id===game.id))return
       try{
         const detail=JSON.parse(req.responseText)
+        phoneMatchDetails=Object.assign({},phoneMatchDetails,{[game.id]:{
+            stats:PhoneFootball.statistics(game,detail),
+            scorers:PhoneFootball.scorers(game,detail.keyEvents)
+        }})
         const events=detail.keyEvents||[]
         if(!Array.isArray(events))return
         const saved=JSON.parse(history.snapshot)
@@ -396,13 +404,15 @@ Item {
             const goals=[]
             const eventsById=new Map(events.map(e=>[e.id,e]))
             for(const m of results.concat(finals)){
+                const matchPlays=eventsById.get(m.id)?.competitions?.[0]?.details
+                m.scorers=PhoneFootball.scorers(m,matchPlays)
                 const prev=matches.find(old=>old.id===m.id)||previous[m.id]||
                     (m.id==="401882796" && restoring ? {home:{goals:0},away:{goals:0}} : null)
                 const oldLedger=saved.cards?.[m.id]
                 const ledger=oldLedger?.version===2?oldLedger:{version:2,seen:{}}
-                cards.push(...Scores.cardUpdates(m,eventsById.get(m.id)?.competitions?.[0]?.details,ledger,oldLedger?.version===2))
+                cards.push(...Scores.cardUpdates(m,matchPlays,ledger,oldLedger?.version===2))
                 if(!m.final)ledgers[m.id]=ledger
-                goals.push(...Scores.newGoals(prev,m,eventsById.get(m.id)?.competitions?.[0]?.details))
+                goals.push(...Scores.newGoals(prev,m,matchPlays))
             }
             const active={}
             const summaries=[]
@@ -421,6 +431,11 @@ Item {
             const badges=[]
             for(const m of results.concat(finals,scheduled))badges.push(m.home.logo,m.away.logo)
             if(badges.length)warmTeams(badges)
+            const currentDetails={}
+            for(const m of results.concat(finals,queue,spotlight||[])){
+                if(phoneMatchDetails[m.id])currentDetails[m.id]=phoneMatchDetails[m.id]
+            }
+            phoneMatchDetails=currentDetails
             matches=results
             if(r.announcePinnedSearch){
                 r.announcePinnedSearch=false
