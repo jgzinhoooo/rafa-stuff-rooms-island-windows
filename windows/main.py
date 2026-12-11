@@ -29,6 +29,7 @@ from assistant import Assistant
 from assistant_ui import AssistantDialog
 from gaming_windows import GamingControls
 from phone import PhoneServer
+from phone_shortcuts import PhoneShortcuts
 from screenshot import DesktopScreenshot
 from telemetry import sample_gaming
 from config import (
@@ -74,6 +75,8 @@ class Bridge(QObject):
         super().__init__()
         self.phone_media_commands = Queue(maxsize=8)
         self.phone_artwork = None
+        self.phone_shortcuts = None
+        self._app_refresh_lock = threading.Lock()
 
     def queue_phone_media(self, action, track, position):
         try:
@@ -132,11 +135,20 @@ class Bridge(QObject):
 
     @Slot()
     def refresh_apps(self):
+        if not self._app_refresh_lock.acquire(blocking=False):
+            return
+
         def worker():
             try:
-                self.appsChanged.emit(discover_apps())
-            except Exception:
-                self.appsChanged.emit([])
+                try:
+                    apps = discover_apps()
+                except Exception:
+                    apps = []
+                self.appsChanged.emit(apps)
+                if self.phone_shortcuts is not None:
+                    self.phone_shortcuts.refresh(apps)
+            finally:
+                self._app_refresh_lock.release()
         threading.Thread(target=worker, daemon=True).start()
 
     @Slot(bool)
@@ -654,6 +666,7 @@ def main():
             pass
         return 1
 
+    bridge.phone_shortcuts = PhoneShortcuts()
     # QQuickView não fica visível automaticamente no porte Windows.
     # Sem esta chamada o processo e o ícone da bandeja podem existir,
     # mas a Island não aparece na tela.
@@ -832,6 +845,9 @@ def main():
         desktop_key_timer.timeout.connect(poll_desktop_keys)
         desktop_key_timer.start(60)
         QTimer.singleShot(0, bridge.refresh_apps)
+        app_refresh_timer = QTimer()
+        app_refresh_timer.timeout.connect(bridge.refresh_apps)
+        app_refresh_timer.start(3 * 60 * 1000)
 
     def place(*args):
         _reposition()
@@ -894,7 +910,10 @@ def main():
         if phone is None:
             try:
                 gaming = GamingControls(capture_screen=screenshot.capture)
-                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, assistant, gaming)
+                phone = PhoneServer(
+                    ui / "phone.html", bridge.queue_phone_media, assistant, gaming,
+                    shortcuts=bridge.phone_shortcuts,
+                )
             except OSError as exc:
                 return str(exc)
             sync_phone()

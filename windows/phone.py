@@ -17,6 +17,8 @@ MEDIA_ACTIONS = {"playPause", "previous", "next", "seek", "repeat"}
 ASSISTANT_PATH = f"/api/v{PROTOCOL}/assistant"
 ASSISTANT_SETTINGS = f"{ASSISTANT_PATH}/settings"
 GAMING_PATH = f"/api/v{PROTOCOL}/gaming"
+SHORTCUTS_PATH = f"/api/v{PROTOCOL}/shortcuts"
+SHORTCUT_ICON = re.compile(rf"{SHORTCUTS_PATH}/icon\?id=([a-f0-9]{{24}})")
 MAX_ASSISTANT_BODY = 192 * 1024
 CREST_PATH = re.compile(rf"/api/v{PROTOCOL}/football/crest\?id=([0-9]{{1,8}})")
 MAX_CREST_SIZE = 1024 * 1024
@@ -47,7 +49,7 @@ def _crest_png(directory, team_id):
 class PhoneServer(ThreadingHTTPServer):
     allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
 
-    def __init__(self, page, on_media_command=None, assistant=None, gaming=None):
+    def __init__(self, page, on_media_command=None, assistant=None, gaming=None, shortcuts=None):
         self.page = page.read_bytes()
         self.crest_directory = page.with_name("crests")
         self.snapshot = b'{}'
@@ -55,6 +57,7 @@ class PhoneServer(ThreadingHTTPServer):
         self.on_media_command = on_media_command
         self.assistant = assistant
         self.gaming = gaming
+        self.shortcuts = shortcuts
         self.last_android_request = float('-inf')
         super().__init__(("127.0.0.1", PORT), PhoneHandler)
 
@@ -84,6 +87,12 @@ class PhoneHandler(BaseHTTPRequestHandler):
             return
         if self.path == GAMING_PATH:
             self._gaming_request()
+            return
+        if self.path == SHORTCUTS_PATH:
+            self._shortcuts_request()
+            return
+        if shortcut_icon := SHORTCUT_ICON.fullmatch(self.path):
+            self._shortcuts_request(icon_id=shortcut_icon[1])
             return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}":
             self.send_error(403)
@@ -130,6 +139,9 @@ class PhoneHandler(BaseHTTPRequestHandler):
             return
         if self.path == GAMING_PATH:
             self._gaming_request()
+            return
+        if self.path == SHORTCUTS_PATH:
+            self._shortcuts_request()
             return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
             self.send_error(403)
@@ -216,6 +228,29 @@ class PhoneHandler(BaseHTTPRequestHandler):
             else:
                 status, body = gaming.action(payload)
         self._respond(status, json.dumps(body, ensure_ascii=True).encode("utf-8"), "application/json; charset=utf-8")
+
+    def _shortcuts_request(self, icon_id=None):
+        shortcuts = self.server.shortcuts
+        if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
+            status, body = 403, {"error": "Abra o app Island para acessar os atalhos."}
+        elif shortcuts is None:
+            status, body = 503, {"error": "Os atalhos estão indisponíveis no Windows."}
+        elif icon_id is not None:
+            icon = shortcuts.icon(icon_id)
+            if icon is not None:
+                self._respond(200, icon, "image/png")
+                return
+            status, body = 404, {"error": "Ícone indisponível."}
+        elif self.command == "GET":
+            status, body = 200, shortcuts.catalog()
+        else:
+            try:
+                payload = self._read_json(1024)
+            except (ValueError, TimeoutError, RecursionError):
+                status, body = 400, {"error": "Atalho inválido."}
+            else:
+                status, body = shortcuts.launch(payload)
+        self._respond(status, json.dumps(body, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
     def _respond(self, status, body=b'', content_type="application/json"):
         self.send_response(status)

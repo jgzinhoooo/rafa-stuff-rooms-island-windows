@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.5.0
+- **Android 1.6.0** com lançador Atalhos. Busque apps, jogos e pastas do PC, filtre por categoria e marque favoritos no celular.
+- **Controles do PC** reúne volume, captura da tela e gravação. Acesse essa tela a partir de Atalhos.
+
 ## v2.4.0
 - **Android 1.5.0** com tela Atalhos para ajustar e silenciar o volume do Windows, tirar print da tela principal e iniciar ou parar a gravação pela Xbox Game Bar.
 - Atalhos para Música e Gaming no celular. Os prints são salvos em Imagens → Island no PC.

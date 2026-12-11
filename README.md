@@ -46,7 +46,9 @@ O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas dispon
 
 ### Atalhos do PC
 
-No **Android 1.5.0** conectado ao **Island 2.4.0** pelo cabo, toque em **Atalhos** para consultar e ajustar o volume de saída do Windows. A tela também permite silenciar o som, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. Os botões **Música** e **Gaming** abrem os painéis quando há mídia ou um jogo disponível. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
+No **Android 1.6.0** conectado ao **Island 2.5.0** pelo cabo, toque em **Atalhos** para buscar e abrir aplicativos, jogos detectados e pastas padrão do Windows. Os favoritos ficam salvos no celular.
+
+Em **Controles do PC**, você pode ajustar ou silenciar o volume do Windows, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. Os botões **Música** e **Gaming** abrem os painéis quando há mídia ou um jogo disponível. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
 
 ### Controles Gaming no PC
 

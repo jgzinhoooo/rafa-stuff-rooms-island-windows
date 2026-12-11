@@ -44,7 +44,7 @@ final class ShortcutsPanel extends LinearLayout {
         setBackground(surface(28, 0xEE28174C, 0xEE0E2045, 0xAA7C78DD));
 
         LinearLayout header = row();
-        TextView heading = label("Atalhos", landscape ? 28 : 25, TEXT, true);
+        TextView heading = label("Controles do PC", landscape ? 28 : 25, TEXT, true);
         heading.setAccessibilityHeading(true);
         header.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         music = button("Música", "Mostrar o player de música", host::showMusic, true);

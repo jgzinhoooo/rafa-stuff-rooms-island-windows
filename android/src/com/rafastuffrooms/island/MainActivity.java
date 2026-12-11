@@ -59,9 +59,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -77,6 +79,7 @@ public final class MainActivity extends Activity {
     private static final String SELECTED_GAME_KEY = "selectedGame";
     private static final String GAME_VIEW_KEY = "selectedGameGaming";
     private static final String SHORTCUTS_OPEN_KEY = "shortcutsOpen";
+    private static final String PC_CONTROLS_OPEN_KEY = "pcControlsOpen";
     private static final String ORIGIN = "http://127.0.0.1:8765";
     private static final String API = "/api/v" + PROTOCOL;
     private static final int SURFACE = 0xDF101229;
@@ -90,6 +93,8 @@ public final class MainActivity extends Activity {
     private static final long MEDIA_GAP_GRACE_MS = 2200;
     private static final long ASSISTANT_SETTINGS_REFRESH_MS = 2500;
     private static final long GAMING_CONTROLS_REFRESH_MS = 5000;
+    private static final long LAUNCHER_REFRESH_MS = 6000;
+    private static final long DUPLICATE_LAUNCH_MS = 900;
     private static final Locale BRAZIL = new Locale("pt", "BR");
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -112,6 +117,7 @@ public final class MainActivity extends Activity {
     private ScheduledExecutorService polling;
     private ExecutorService controls;
     private ExecutorService gamingRequests;
+    private ExecutorService launcherRequests;
     private ExecutorService crestRequests;
     private ExecutorService assistantRequests;
     private ExecutorService assistantSettingsRequests;
@@ -160,7 +166,26 @@ public final class MainActivity extends Activity {
     private MusicPanel musicPanel;
     private GamingPanel gamingPanel;
     private ShortcutsPanel shortcutsPanel;
+    private LauncherShortcutsPanel launcherPanel;
     private boolean shortcutsOpen;
+    private boolean pcControlsOpen;
+    private JSONArray launcherItems;
+    private final JSONArray emptyLauncherItems = new JSONArray();
+    private final Map<String, String> launcherItemsById = new HashMap<>();
+    private boolean launcherCatalogInFlight;
+    private boolean launcherLaunchPending;
+    private boolean launcherUpgradeRequired;
+    private String launcherError = "";
+    private long nextLauncherRefreshAt;
+    private int launcherConnection;
+    private String lastLauncherId = "";
+    private long lastLauncherTapAt;
+    private final LruCache<String, Bitmap> launcherIcons = new LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        @Override protected int sizeOf(String path, Bitmap bitmap) {
+            return bitmap.getAllocationByteCount();
+        }
+    };
+    private final Set<String> pendingLauncherIcons = new HashSet<>();
     private String selectedGame;
     private boolean selectedGameGaming;
     private JSONObject gamingCapabilities;
@@ -200,6 +225,7 @@ public final class MainActivity extends Activity {
             selectedGame = saved.getString(SELECTED_GAME_KEY);
             selectedGameGaming = saved.getBoolean(GAME_VIEW_KEY);
             shortcutsOpen = saved.getBoolean(SHORTCUTS_OPEN_KEY);
+            pcControlsOpen = saved.getBoolean(PC_CONTROLS_OPEN_KEY);
         }
         createDashboard();
         voice = new IslandVoice(this, new IslandVoice.Callback() {
@@ -220,6 +246,7 @@ public final class MainActivity extends Activity {
         polling = Executors.newSingleThreadScheduledExecutor();
         controls = Executors.newSingleThreadExecutor();
         gamingRequests = Executors.newSingleThreadExecutor();
+        launcherRequests = Executors.newFixedThreadPool(2);
         crestRequests = Executors.newFixedThreadPool(2);
         assistantRequests = Executors.newSingleThreadExecutor();
         assistantSettingsRequests = Executors.newSingleThreadExecutor();
@@ -244,6 +271,7 @@ public final class MainActivity extends Activity {
         polling.shutdownNow();
         controls.shutdownNow();
         gamingRequests.shutdownNow();
+        launcherRequests.shutdownNow();
         crestRequests.shutdownNow();
         assistantRequests.shutdownNow();
         assistantSettingsRequests.shutdownNow();
@@ -253,6 +281,7 @@ public final class MainActivity extends Activity {
         gamingActionPending = false;
         gamingCapabilities = null;
         gamingControlsUnavailable = false;
+        clearLauncherCatalog();
         nextGamingSettingsAt = 0;
         markAssistantDisconnected();
         if (assistantPanel != null) {
@@ -284,6 +313,7 @@ public final class MainActivity extends Activity {
             outState.putBoolean(GAME_VIEW_KEY, selectedGameGaming);
         }
         outState.putBoolean(SHORTCUTS_OPEN_KEY, shortcutsOpen);
+        outState.putBoolean(PC_CONTROLS_OPEN_KEY, pcControlsOpen);
     }
 
     @Override public void onBackPressed() {
@@ -377,6 +407,7 @@ public final class MainActivity extends Activity {
         shortcutsEntry.setContentDescription("Abrir atalhos do Windows");
         shortcutsEntry.setOnClickListener(view -> {
             shortcutsOpen = true;
+            pcControlsOpen = false;
             showShortcuts();
         });
         LinearLayout.LayoutParams shortcutsSize = footerButtonSize();
@@ -1021,6 +1052,7 @@ public final class MainActivity extends Activity {
     private void offline(int currentSession, boolean incompatible) {
         ui.post(() -> {
             if (currentSession != session) return;
+            if (latestPcState != null) clearLauncherCatalog();
             markAssistantDisconnected();
             selectedGame = null;
             gamingCapabilities = null;
@@ -1146,6 +1178,33 @@ public final class MainActivity extends Activity {
     }
 
     private void showShortcuts() {
+        if (pcControlsOpen) {
+            showPcControls();
+            return;
+        }
+        if (launcherPanel == null) {
+            gamingEntry.setVisibility(View.GONE);
+            nextLauncherRefreshAt = 0;
+            launcherPanel = new LauncherShortcutsPanel(this, landscape, new LauncherShortcutsPanel.Host() {
+                @Override public void launch(String id) { launchShortcut(id); }
+                @Override public void requestIcon(String id, String path) { loadLauncherIcon(id, path); }
+                @Override public void showControls() {
+                    pcControlsOpen = true;
+                    showPcControls();
+                }
+                @Override public void showMusic() { selectShortcutScene(false); }
+                @Override public void showGaming() { selectShortcutScene(true); }
+                @Override public void close() { closeShortcuts(); }
+            });
+        }
+        if (!"atalhos".equals(shownKey)) {
+            replaceScene("atalhos", "", launcherPanel);
+        }
+        syncLauncherCatalog();
+        updateLauncherPanel();
+    }
+
+    private void showPcControls() {
         if (shortcutsPanel == null) {
             gamingEntry.setVisibility(View.GONE);
             shortcutsPanel = new ShortcutsPanel(this, landscape, new ShortcutsPanel.Host() {
@@ -1155,14 +1214,189 @@ public final class MainActivity extends Activity {
                 @Override public void close() { closeShortcuts(); }
             });
             nextGamingSettingsAt = 0;
-            replaceScene("atalhos", "", shortcutsPanel);
+            replaceScene("atalhos-controles", "", shortcutsPanel);
         }
         updateShortcuts();
         syncGamingControls();
     }
 
+    private void syncLauncherCatalog() {
+        if (!resumed || latestPcState == null || assistantPanel != null || pcControlsOpen
+            || launcherCatalogInFlight || launcherRequests == null || launcherRequests.isShutdown()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now < nextLauncherRefreshAt) return;
+        nextLauncherRefreshAt = now + LAUNCHER_REFRESH_MS;
+        launcherCatalogInFlight = true;
+        int currentSession = session;
+        int connection = launcherConnection;
+        launcherRequests.execute(() -> {
+            JSONObject response;
+            try {
+                response = exchangeLauncher(null);
+            } catch (IOException | org.json.JSONException error) {
+                response = null;
+            }
+            JSONObject result = response;
+            ui.post(() -> {
+                if (currentSession != session || connection != launcherConnection) return;
+                launcherCatalogInFlight = false;
+                launcherUpgradeRequired = result != null && result.optBoolean("upgradeRequired");
+                launcherError = launcherUpgradeRequired ? "Atualize o Island no Windows para a versão 2.5.0."
+                    : result == null ? "O Windows não informou a lista de atalhos." : value(result, "error");
+                JSONArray entries = result == null ? null : result.optJSONArray("items");
+                if (entries != null) {
+                    applyLauncherItems(entries);
+                } else if (launcherUpgradeRequired) {
+                    launcherItems = null;
+                    launcherItemsById.clear();
+                } else if (launcherError.isEmpty()) {
+                    launcherError = "O Windows não informou a lista de atalhos.";
+                }
+                updateLauncherPanel();
+            });
+        });
+    }
+
+    private void applyLauncherItems(JSONArray entries) {
+        Map<String, String> allowed = new HashMap<>();
+        JSONArray items = new JSONArray();
+        for (int index = 0; index < Math.min(entries.length(), 512); index++) {
+            JSONObject item = entries.optJSONObject(index);
+            String id = value(item, "id");
+            String name = value(item, "name");
+            String category = value(item, "category");
+            if (!id.matches("[a-f0-9]{24}") || name.isEmpty() || name.length() > 256 || allowed.containsKey(id)
+                || !("games".equals(category) || "apps".equals(category) || "folders".equals(category))) continue;
+            String icon = value(item, "icon");
+            if (!(API + "/shortcuts/icon?id=" + id).equals(icon)) {
+                item.remove("icon");
+                icon = "";
+            }
+            allowed.put(id, icon);
+            items.put(item);
+        }
+        if (launcherItems == null || !items.toString().equals(launcherItems.toString())) {
+            launcherItems = items;
+            launcherItemsById.clear();
+            launcherItemsById.putAll(allowed);
+        }
+    }
+
+    private void updateLauncherPanel() {
+        if (launcherPanel == null) return;
+        boolean connected = latestPcState != null;
+        launcherPanel.update(launcherItems == null ? emptyLauncherItems : launcherItems, connected,
+            connected && launcherCatalogInFlight && launcherItems == null && launcherError.isEmpty(),
+            launcherUpgradeRequired, launcherError,
+            connected && observedMusic != null,
+            connected && isGameActive(latestPcState.optJSONObject("gaming")));
+    }
+
+    private void clearLauncherCatalog() {
+        launcherConnection++;
+        launcherCatalogInFlight = false;
+        launcherLaunchPending = false;
+        launcherItems = null;
+        launcherItemsById.clear();
+        launcherUpgradeRequired = false;
+        launcherError = "";
+        nextLauncherRefreshAt = 0;
+        lastLauncherId = "";
+        launcherIcons.evictAll();
+        pendingLauncherIcons.clear();
+    }
+
+    private void loadLauncherIcon(String id, String path) {
+        if (!resumed || latestPcState == null || launcherPanel == null || pcControlsOpen || assistantPanel != null
+            || path == null || path.isEmpty() || !path.equals(launcherItemsById.get(id))) return;
+        Bitmap cached = launcherIcons.get(path);
+        if (cached != null) {
+            launcherPanel.setIcon(id, cached);
+            return;
+        }
+        if (!pendingLauncherIcons.add(path)) return;
+        int currentSession = session;
+        int connection = launcherConnection;
+        crestRequests.execute(() -> {
+            Bitmap icon = fetchArtwork(path, 256 * 1024);
+            ui.post(() -> {
+                if (currentSession != session || connection != launcherConnection) return;
+                pendingLauncherIcons.remove(path);
+                if (icon != null) launcherIcons.put(path, icon);
+                if (launcherPanel != null && path.equals(launcherItemsById.get(id))) {
+                    launcherPanel.setIcon(id, icon);
+                }
+            });
+        });
+    }
+
+    private void launchShortcut(String id) {
+        if (!resumed || latestPcState == null || launcherPanel == null || pcControlsOpen || assistantPanel != null
+            || launcherLaunchPending || !launcherItemsById.containsKey(id)
+            || launcherRequests == null || launcherRequests.isShutdown()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (id.equals(lastLauncherId) && now - lastLauncherTapAt < DUPLICATE_LAUNCH_MS) return;
+        lastLauncherId = id;
+        lastLauncherTapAt = now;
+        launcherLaunchPending = true;
+        int currentSession = session;
+        int connection = launcherConnection;
+        launcherRequests.execute(() -> {
+            String feedback;
+            try {
+                JSONObject result = exchangeLauncher(new JSONObject().put("id", id));
+                feedback = value(result, "error");
+                if (feedback.isEmpty()) feedback = value(result, "message");
+                if (feedback.isEmpty()) feedback = "O Windows não confirmou a abertura do atalho.";
+            } catch (IOException | org.json.JSONException error) {
+                feedback = "O Island no Windows não respondeu ao pedido para abrir o atalho.";
+            }
+            String result = feedback;
+            ui.post(() -> {
+                if (currentSession != session || connection != launcherConnection) return;
+                launcherLaunchPending = false;
+                gamingFeedback(result);
+            });
+        });
+    }
+
+    private static JSONObject exchangeLauncher(JSONObject body) throws IOException, org.json.JSONException {
+        HttpURLConnection request = openRequest(API + "/shortcuts");
+        request.setReadTimeout(body == null ? 6000 : 8000);
+        try {
+            if (body != null) {
+                byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+                request.setRequestMethod("POST");
+                request.setRequestProperty("Content-Type", "application/json");
+                request.setDoOutput(true);
+                request.setFixedLengthStreamingMode(data.length);
+                try (OutputStream output = request.getOutputStream()) {
+                    output.write(data);
+                }
+            }
+            int status = request.getResponseCode();
+            boolean success = status >= 200 && status < 300;
+            if (status == 404 && body == null) return new JSONObject().put("upgradeRequired", true);
+            byte[] data = readResponse(success ? request.getInputStream() : request.getErrorStream(),
+                body == null ? 512 * 1024 : 16 * 1024);
+            return new JSONObject(new String(data, StandardCharsets.UTF_8));
+        } finally {
+            request.disconnect();
+        }
+    }
+
     private void closeShortcuts() {
+        if (pcControlsOpen) {
+            pcControlsOpen = false;
+            showShortcuts();
+            return;
+        }
+        leaveShortcuts();
+    }
+
+    private void leaveShortcuts() {
         shortcutsOpen = false;
+        pcControlsOpen = false;
         showDashboard();
     }
 
@@ -1174,7 +1408,7 @@ public final class MainActivity extends Activity {
             selectedGame = value(game, "game");
             selectedGameGaming = gaming;
         }
-        closeShortcuts();
+        leaveShortcuts();
     }
 
     private void updateShortcuts() {
@@ -1506,11 +1740,15 @@ public final class MainActivity extends Activity {
     }
 
     private static Bitmap fetchArtwork(String path) {
+        return fetchArtwork(path, 8 * 1024 * 1024);
+    }
+
+    private static Bitmap fetchArtwork(String path, int byteLimit) {
         HttpURLConnection request = null;
         try {
             request = openRequest(path);
             if (request.getResponseCode() != 200) return null;
-            byte[] image = readResponse(request, 8 * 1024 * 1024);
+            byte[] image = readResponse(request, byteLimit);
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(image, 0, image.length, options);
@@ -1719,7 +1957,8 @@ public final class MainActivity extends Activity {
         boolean idle = "clock".equals(key);
         boolean music = "musica".equals(key);
         boolean gaming = "jogo".equals(key);
-        boolean shortcuts = "atalhos".equals(key);
+        boolean pcControls = "atalhos-controles".equals(key);
+        boolean shortcuts = "atalhos".equals(key) || pcControls;
         boolean football = "evento".equals(key) || key.startsWith("placar-");
         compactHeader.setVisibility(usesCompactHeader(key) ? View.VISIBLE : View.GONE);
         shortcutsEntry.setVisibility(shortcuts ? View.GONE : View.VISIBLE);
@@ -1728,7 +1967,8 @@ public final class MainActivity extends Activity {
             visibleArtworkPath = null;
         }
         if (!gaming) gamingPanel = null;
-        if (!shortcuts) shortcutsPanel = null;
+        if (!pcControls) shortcutsPanel = null;
+        if (!shortcuts) launcherPanel = null;
         if (!football) {
             footballPanel = null;
             footballContent = null;
@@ -1753,7 +1993,7 @@ public final class MainActivity extends Activity {
 
     private static boolean usesCompactHeader(String key) {
         return key != null && ("musica".equals(key) || "jogo".equals(key) || "atalhos".equals(key)
-            || "evento".equals(key) || key.startsWith("placar-"));
+            || "atalhos-controles".equals(key) || "evento".equals(key) || key.startsWith("placar-"));
     }
 
     private LinearLayout card(String title, String detail, int accent, boolean highlighted) {
