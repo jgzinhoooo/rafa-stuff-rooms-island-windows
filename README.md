@@ -44,6 +44,10 @@ No **Android 1.3.3**, a capa começa sozinha no centro, desliza pro lado do tít
 
 O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. Com música e jogo ativos, toque em **Gaming** para ver o desempenho ou em **Música** para voltar aos controles da faixa.
 
+### Atalhos do PC
+
+No **Android 1.5.0** conectado ao **Island 2.4.0** pelo cabo, toque em **Atalhos** para consultar e ajustar o volume de saída do Windows. A tela também permite silenciar o som, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. Os botões **Música** e **Gaming** abrem os painéis quando há mídia ou um jogo disponível. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
+
 ### Controles Gaming no PC
 
 Com o **Island 2.3.0** no Windows e o **Android 1.4.0**, a tela Gaming pode abrir a Xbox Game Bar e enviar os atalhos de iniciar ou parar gravação e capturar a janela do jogo. O Windows precisa disponibilizar a captura para cada ação. O painel do Moto exibe separadamente o FPS do compositor do Windows e a frequência do monitor. [Atalhos da Xbox Game Bar](https://support.microsoft.com/en-us/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)

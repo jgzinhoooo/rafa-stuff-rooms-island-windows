@@ -7,6 +7,8 @@ import subprocess
 from threading import Lock
 from time import monotonic
 
+from core_audio import VOLUME_ACTIONS, change_volume, volume_status
+
 
 MODES = {"quiet": 1, "balanced": 2, "performance": 3}
 MODE_NAMES = {"quiet": "Silencioso", "balanced": "Equilibrado", "performance": "Desempenho"}
@@ -190,11 +192,12 @@ def _send_game_bar_keys(keys):
 
 
 class GamingControls:
-    def __init__(self):
+    def __init__(self, capture_screen=None):
         self._cache = {}
         self._checked_at = float("-inf")
         self._probe_lock = Lock()
         self._action_lock = Lock()
+        self._capture_screen = capture_screen
 
     def _capabilities(self, *, refresh=False):
         with self._probe_lock:
@@ -227,25 +230,41 @@ class GamingControls:
         return 200, {
             "thermal": self._thermal_state(data),
             "gameBar": {"available": data.get("gameBar") is True, "captureAvailable": data.get("capture") is True},
+            "volume": volume_status(),
+            "screenshot": {"available": self._capture_screen is not None},
         }
 
     def action(self, payload):
         action = payload.get("action")
-        if not isinstance(action, str) or action not in (*GAME_BAR_KEYS, "thermal", "vantage"):
-            return 400, {"error": "Ação de jogo desconhecida."}
+        if not isinstance(action, str) or action not in (*GAME_BAR_KEYS, *VOLUME_ACTIONS, "thermal", "vantage", "screenshot"):
+            return 400, {"error": "Atalho desconhecido."}
         mode = payload.get("mode")
         if action == "thermal" and (not isinstance(mode, str) or mode not in MODES):
             return 400, {"error": "Modo térmico desconhecido."}
         if not self._action_lock.acquire(blocking=False):
-            return 429, {"error": "Outra ação de jogo já está em andamento."}
+            return 429, {"error": "Outro atalho já está em andamento."}
         try:
             if action == "thermal":
                 return self._set_mode(mode)
             if action == "vantage":
                 return self._open_vantage()
+            if action in VOLUME_ACTIONS:
+                return self._volume(action)
+            if action == "screenshot":
+                if self._capture_screen is None:
+                    return 409, {"error": "Captura da área de trabalho indisponível no Windows."}
+                return self._capture_screen()
             return self._game_bar(action)
         finally:
             self._action_lock.release()
+
+    def _volume(self, action):
+        try:
+            state = change_volume(action)
+        except OSError:
+            return 409, {"error": "A saída de áudio do Windows está indisponível."}
+        suffix = " (sem som)" if state["muted"] else ""
+        return 200, {"message": f"Volume do PC em {state['level']}%{suffix}.", "volume": state}
 
     def _set_mode(self, mode):
         before = self._thermal_state(self._capabilities(refresh=True))

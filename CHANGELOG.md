@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.4.0
+- **Android 1.5.0** com tela Atalhos para ajustar e silenciar o volume do Windows, tirar print da tela principal e iniciar ou parar a gravação pela Xbox Game Bar.
+- Atalhos para Música e Gaming no celular. Os prints são salvos em Imagens → Island no PC.
+
 ## Android v1.4.1
 - O Gaming aparece automaticamente quando o PC detecta um jogo e a música está pausada ou ausente. Com música tocando, o botão Gaming alterna entre as telas.
 - A tela escolhida manualmente fica ativa durante o mesmo jogo, inclusive ao girar o celular.

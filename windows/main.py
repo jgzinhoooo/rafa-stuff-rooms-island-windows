@@ -29,6 +29,7 @@ from assistant import Assistant
 from assistant_ui import AssistantDialog
 from gaming_windows import GamingControls
 from phone import PhoneServer
+from screenshot import DesktopScreenshot
 from telemetry import sample_gaming
 from config import (
     APP_DIR,
@@ -866,6 +867,7 @@ def main():
     menu = QMenu()
     assistant = Assistant(APP_DIR)
     assistant_dialog = AssistantDialog(assistant)
+    screenshot = DesktopScreenshot(app)
     phone_action = menu.addAction("Modo celular (USB) · manter ilha oculta")
     phone_action.setCheckable(True)
     phone_timer = QTimer()
@@ -891,7 +893,8 @@ def main():
         nonlocal phone
         if phone is None:
             try:
-                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, assistant, GamingControls())
+                gaming = GamingControls(capture_screen=screenshot.capture)
+                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, assistant, gaming)
             except OSError as exc:
                 return str(exc)
             sync_phone()

@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
     private static final int VOICE_PERMISSION = 36;
     private static final String SELECTED_GAME_KEY = "selectedGame";
     private static final String GAME_VIEW_KEY = "selectedGameGaming";
+    private static final String SHORTCUTS_OPEN_KEY = "shortcutsOpen";
     private static final String ORIGIN = "http://127.0.0.1:8765";
     private static final String API = "/api/v" + PROTOCOL;
     private static final int SURFACE = 0xDF101229;
@@ -83,6 +84,7 @@ public final class MainActivity extends Activity {
     private static final int TEXT = 0xFFF9F8FF;
     private static final int MUTED = 0xFFC5C3DA;
     private static final int ACCENT = 0xFFC3ADFF;
+    private static final int CYAN_SHORTCUTS = 0xFF8EDCFF;
     private static final int OFFLINE = 0xFFE4BCD9;
     private static final long ROTATION_MS = 12_000;
     private static final long MEDIA_GAP_GRACE_MS = 2200;
@@ -128,6 +130,7 @@ public final class MainActivity extends Activity {
     private TextView connection;
     private TextView assistantEntry;
     private TextView gamingEntry;
+    private TextView shortcutsEntry;
     private TextView voiceEntry;
     private TextView battery;
     private Icon wifi;
@@ -156,9 +159,12 @@ public final class MainActivity extends Activity {
     private String voiceStatus = "";
     private MusicPanel musicPanel;
     private GamingPanel gamingPanel;
+    private ShortcutsPanel shortcutsPanel;
+    private boolean shortcutsOpen;
     private String selectedGame;
     private boolean selectedGameGaming;
     private JSONObject gamingCapabilities;
+    private boolean gamingControlsUnavailable;
     private boolean gamingSettingsInFlight;
     private boolean gamingActionPending;
     private long nextGamingSettingsAt;
@@ -193,6 +199,7 @@ public final class MainActivity extends Activity {
         if (saved != null) {
             selectedGame = saved.getString(SELECTED_GAME_KEY);
             selectedGameGaming = saved.getBoolean(GAME_VIEW_KEY);
+            shortcutsOpen = saved.getBoolean(SHORTCUTS_OPEN_KEY);
         }
         createDashboard();
         voice = new IslandVoice(this, new IslandVoice.Callback() {
@@ -201,7 +208,7 @@ public final class MainActivity extends Activity {
         });
         updateVoiceEntry();
         showStatus("Conectando por USB", MUTED);
-        showIdle();
+        showDashboard();
         if (assistantSession.open) openAssistant();
     }
 
@@ -245,6 +252,7 @@ public final class MainActivity extends Activity {
         gamingSettingsInFlight = false;
         gamingActionPending = false;
         gamingCapabilities = null;
+        gamingControlsUnavailable = false;
         nextGamingSettingsAt = 0;
         markAssistantDisconnected();
         if (assistantPanel != null) {
@@ -275,10 +283,12 @@ public final class MainActivity extends Activity {
             outState.putString(SELECTED_GAME_KEY, selectedGame);
             outState.putBoolean(GAME_VIEW_KEY, selectedGameGaming);
         }
+        outState.putBoolean(SHORTCUTS_OPEN_KEY, shortcutsOpen);
     }
 
     @Override public void onBackPressed() {
         if (assistantPanel != null) closeAssistant();
+        else if (shortcutsOpen) closeShortcuts();
         else super.onBackPressed();
     }
 
@@ -336,10 +346,15 @@ public final class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        LinearLayout footerButtons = landscape ? footer : new LinearLayout(this);
+        footerButtons.setGravity(Gravity.CENTER_VERTICAL);
         connection = label("", 12, MUTED, true);
         connection.setSingleLine(true);
         connection.setEllipsize(TextUtils.TruncateAt.END);
-        footer.addView(connection, new LinearLayout.LayoutParams(0, -2, 1));
+        footer.addView(connection, landscape ? new LinearLayout.LayoutParams(0, -2, 1)
+            : new LinearLayout.LayoutParams(-1, -2));
+        if (!landscape) footer.addView(footerButtons, new LinearLayout.LayoutParams(-1, -2));
         gamingEntry = label("Gaming", 13, TEXT, true);
         GradientDrawable gamingSurface = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xC0312E67, 0xC0164058});
@@ -351,33 +366,49 @@ public final class MainActivity extends Activity {
         gamingEntry.setContentDescription("Exibir painel Gaming");
         gamingEntry.setOnClickListener(view -> toggleGaming());
         gamingEntry.setVisibility(View.GONE);
-        LinearLayout.LayoutParams gamingSize = new LinearLayout.LayoutParams(-2, dp(33));
+        LinearLayout.LayoutParams gamingSize = footerButtonSize();
         gamingSize.setMarginStart(dp(4));
-        gamingSize.setMarginEnd(dp(6));
-        footer.addView(gamingEntry, gamingSize);
+        gamingSize.setMarginEnd(dp(landscape ? 6 : 2));
+        footerButtons.addView(gamingEntry, gamingSize);
+        shortcutsEntry = label("Atalhos", 13, CYAN_SHORTCUTS, true);
+        shortcutsEntry.setPadding(dp(9), 0, dp(9), 0);
+        shortcutsEntry.setGravity(Gravity.CENTER);
+        shortcutsEntry.setFocusable(true);
+        shortcutsEntry.setContentDescription("Abrir atalhos do Windows");
+        shortcutsEntry.setOnClickListener(view -> {
+            shortcutsOpen = true;
+            showShortcuts();
+        });
+        LinearLayout.LayoutParams shortcutsSize = footerButtonSize();
+        shortcutsSize.setMarginEnd(dp(4));
+        footerButtons.addView(shortcutsEntry, shortcutsSize);
         assistantEntry = label("Assistente", 13, TEXT, true);
         GradientDrawable entrySurface = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xC140285E, 0xC11B2451});
         entrySurface.setCornerRadius(dp(14));
         assistantEntry.setBackground(entrySurface);
-        assistantEntry.setPadding(dp(12), 0, dp(12), 0);
+        assistantEntry.setPadding(dp(landscape ? 12 : 2), 0, dp(landscape ? 12 : 2), 0);
         assistantEntry.setGravity(Gravity.CENTER);
         assistantEntry.setFocusable(true);
         assistantEntry.setOnClickListener(view -> openAssistant());
-        footer.addView(assistantEntry, new LinearLayout.LayoutParams(-2, dp(33)));
+        footerButtons.addView(assistantEntry, footerButtonSize());
         voiceEntry = label("Voz", 13, TEXT, true);
-        voiceEntry.setPadding(dp(11), 0, dp(11), 0);
+        voiceEntry.setPadding(dp(landscape ? 11 : 2), 0, dp(landscape ? 11 : 2), 0);
         voiceEntry.setGravity(Gravity.CENTER);
         voiceEntry.setFocusable(true);
         voiceEntry.setOnClickListener(view -> toggleVoice());
-        LinearLayout.LayoutParams voiceSize = new LinearLayout.LayoutParams(-2, dp(33));
-        voiceSize.setMarginStart(dp(6));
-        footer.addView(voiceEntry, voiceSize);
+        LinearLayout.LayoutParams voiceSize = footerButtonSize();
+        voiceSize.setMarginStart(dp(landscape ? 6 : 2));
+        footerButtons.addView(voiceEntry, voiceSize);
         root.addView(footer);
         screens = new FrameLayout(this);
         screens.addView(root, new FrameLayout.LayoutParams(-1, -1));
         setContentView(screens);
         root.requestApplyInsets();
+    }
+
+    private LinearLayout.LayoutParams footerButtonSize() {
+        return new LinearLayout.LayoutParams(landscape ? -2 : 0, dp(33), landscape ? 0 : 1);
     }
 
     private LinearLayout deviceStatus() {
@@ -723,8 +754,7 @@ public final class MainActivity extends Activity {
         voice.stop();
         syncVoice();
         dashboard.setVisibility(View.VISIBLE);
-        if (latestPcState == null) showIdle();
-        else render(latestPcState, observedMusic, false);
+        showDashboard();
         updateClock();
     }
 
@@ -994,6 +1024,7 @@ public final class MainActivity extends Activity {
             markAssistantDisconnected();
             selectedGame = null;
             gamingCapabilities = null;
+            gamingControlsUnavailable = false;
             nextGamingSettingsAt = 0;
             gamingEntry.setVisibility(View.GONE);
             if (incompatible) {
@@ -1002,7 +1033,7 @@ public final class MainActivity extends Activity {
                 showStatus("Aguardando o Island", OFFLINE);
             }
             if (assistantPanel == null) {
-                showIdle();
+                showDashboard();
             } else if (pendingVoiceQuery != null) {
                 restorePendingVoiceQuery();
                 showAssistantError("A conexão USB caiu antes que o pedido por voz fosse enviado.");
@@ -1034,6 +1065,10 @@ public final class MainActivity extends Activity {
     }
 
     private void render(JSONObject state, JSONObject music, boolean musicEntrance) {
+        if (shortcutsOpen) {
+            showShortcuts();
+            return;
+        }
         JSONObject gaming = state.optJSONObject("gaming");
         boolean activeGame = isGameActive(gaming);
         boolean viewingGaming = activeGame && showGamingInsteadOfMusic(music);
@@ -1104,6 +1139,79 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void showDashboard() {
+        if (latestPcState != null) render(latestPcState, observedMusic, false);
+        else if (shortcutsOpen) showShortcuts();
+        else showIdle();
+    }
+
+    private void showShortcuts() {
+        if (shortcutsPanel == null) {
+            gamingEntry.setVisibility(View.GONE);
+            shortcutsPanel = new ShortcutsPanel(this, landscape, new ShortcutsPanel.Host() {
+                @Override public void runAction(String action) { runShortcutAction(action); }
+                @Override public void showMusic() { selectShortcutScene(false); }
+                @Override public void showGaming() { selectShortcutScene(true); }
+                @Override public void close() { closeShortcuts(); }
+            });
+            nextGamingSettingsAt = 0;
+            replaceScene("atalhos", "", shortcutsPanel);
+        }
+        updateShortcuts();
+        syncGamingControls();
+    }
+
+    private void closeShortcuts() {
+        shortcutsOpen = false;
+        showDashboard();
+    }
+
+    private void selectShortcutScene(boolean gaming) {
+        if (latestPcState == null) return;
+        JSONObject game = latestPcState.optJSONObject("gaming");
+        if (gaming ? !isGameActive(game) : observedMusic == null) return;
+        if (isGameActive(game)) {
+            selectedGame = value(game, "game");
+            selectedGameGaming = gaming;
+        }
+        closeShortcuts();
+    }
+
+    private void updateShortcuts() {
+        if (shortcutsPanel == null) return;
+        boolean connected = latestPcState != null;
+        shortcutsPanel.update(gamingCapabilities, connected, observedMusic != null,
+            connected && isGameActive(latestPcState.optJSONObject("gaming")),
+            gamingActionPending, gamingControlsUnavailable);
+    }
+
+    private void runShortcutAction(String action) {
+        if (!shortcutsOpen || assistantPanel != null || gamingCapabilities == null) return;
+        String capability;
+        switch (action) {
+            case "volume_down":
+            case "volume_up":
+            case "volume_mute":
+                capability = "volume";
+                break;
+            case "screenshot":
+                capability = "screenshot";
+                break;
+            case "record":
+                capability = "gameBar";
+                break;
+            default:
+                return;
+        }
+        JSONObject state = gamingCapabilities.optJSONObject(capability);
+        if (state == null || !state.optBoolean("available")
+            || ("record".equals(action) && !state.optBoolean("captureAvailable", true))) {
+            gamingFeedback("Este atalho não está disponível no Windows.");
+            return;
+        }
+        sendPcAction(action, null, false);
+    }
+
     private static boolean isGameActive(JSONObject gaming) {
         return gaming != null && gaming.optBoolean("active");
     }
@@ -1168,7 +1276,7 @@ public final class MainActivity extends Activity {
     }
 
     private void syncGamingControls() {
-        if (!resumed || latestPcState == null || gamingPanel == null || assistantPanel != null
+        if (!resumed || latestPcState == null || (gamingPanel == null && shortcutsPanel == null) || assistantPanel != null
             || gamingSettingsInFlight || gamingActionPending || gamingRequests == null || gamingRequests.isShutdown()) {
             return;
         }
@@ -1178,6 +1286,7 @@ public final class MainActivity extends Activity {
         gamingSettingsInFlight = true;
         int currentSession = session;
         GamingPanel requestingPanel = gamingPanel;
+        ShortcutsPanel requestingShortcuts = shortcutsPanel;
         gamingRequests.execute(() -> {
             JSONObject reply = null;
             try {
@@ -1189,11 +1298,16 @@ public final class MainActivity extends Activity {
             ui.post(() -> {
                 if (currentSession != session) return;
                 gamingSettingsInFlight = false;
-                if (gamingPanel != requestingPanel || latestPcState == null || gamingActionPending) return;
+                if (gamingPanel != requestingPanel || shortcutsPanel != requestingShortcuts
+                    || latestPcState == null || gamingActionPending) return;
                 if (response != null && !response.has("error")) {
                     gamingCapabilities = response;
-                    gamingPanel.setControls(gamingCapabilities, gamingHost);
+                    gamingControlsUnavailable = false;
+                    if (gamingPanel != null) gamingPanel.setControls(gamingCapabilities, gamingHost);
+                } else if (gamingCapabilities == null) {
+                    gamingControlsUnavailable = true;
                 }
+                updateShortcuts();
             });
         });
     }
@@ -1263,9 +1377,15 @@ public final class MainActivity extends Activity {
     }
 
     private void sendGamingAction(String action, String mode) {
+        sendPcAction(action, mode, true);
+    }
+
+    private void sendPcAction(String action, String mode, boolean requiresGame) {
         JSONObject gaming = latestPcState == null ? null : latestPcState.optJSONObject("gaming");
-        if (!resumed || !isGameActive(gaming) || gamingRequests == null || gamingRequests.isShutdown()) {
-            gamingFeedback("Conecte o Island no Windows e mantenha o jogo aberto.");
+        if (!resumed || latestPcState == null || (requiresGame && !isGameActive(gaming))
+            || gamingRequests == null || gamingRequests.isShutdown()) {
+            gamingFeedback(requiresGame ? "Conecte o Island no Windows e mantenha o jogo aberto."
+                : "Conecte o Island no Windows pelo USB.");
             return;
         }
         if (gamingActionPending) {
@@ -1273,13 +1393,16 @@ public final class MainActivity extends Activity {
             return;
         }
         gamingActionPending = true;
+        updateShortcuts();
         int currentSession = session;
         gamingRequests.execute(() -> {
             String result;
+            JSONObject volumeReadback = null;
             try {
                 JSONObject body = new JSONObject().put("action", action);
                 if (mode != null) body.put("mode", mode);
                 JSONObject response = exchangeGaming(body);
+                volumeReadback = response.optJSONObject("volume");
                 result = value(response, "error");
                 if (result.isEmpty()) result = value(response, "message");
                 if (result.isEmpty()) result = "O Windows não confirmou o envio do comando.";
@@ -1287,10 +1410,19 @@ public final class MainActivity extends Activity {
                 result = "O Island no Windows não respondeu ao comando.";
             }
             String feedback = result;
+            JSONObject updatedVolume = volumeReadback;
             ui.post(() -> {
                 if (currentSession != session) return;
                 gamingActionPending = false;
                 if (mode != null) nextGamingSettingsAt = 0;
+                if (updatedVolume != null && gamingCapabilities != null) {
+                    try {
+                        gamingCapabilities.put("volume", updatedVolume);
+                    } catch (org.json.JSONException ignored) {
+                        // The next status request refreshes the displayed value.
+                    }
+                }
+                updateShortcuts();
                 gamingFeedback(feedback);
             });
         });
@@ -1312,6 +1444,7 @@ public final class MainActivity extends Activity {
             }
             int status = request.getResponseCode();
             boolean success = status >= 200 && status < 300;
+            if (status == 404 && body == null) return new JSONObject().put("upgradeRequired", true);
             if (!success && body == null) return null;
             byte[] response = readResponse(success ? request.getInputStream() : request.getErrorStream(), 16 * 1024);
             return new JSONObject(new String(response, StandardCharsets.UTF_8));
@@ -1586,13 +1719,16 @@ public final class MainActivity extends Activity {
         boolean idle = "clock".equals(key);
         boolean music = "musica".equals(key);
         boolean gaming = "jogo".equals(key);
+        boolean shortcuts = "atalhos".equals(key);
         boolean football = "evento".equals(key) || key.startsWith("placar-");
         compactHeader.setVisibility(usesCompactHeader(key) ? View.VISIBLE : View.GONE);
+        shortcutsEntry.setVisibility(shortcuts ? View.GONE : View.VISIBLE);
         if (!music) {
             musicPanel = null;
             visibleArtworkPath = null;
         }
         if (!gaming) gamingPanel = null;
+        if (!shortcuts) shortcutsPanel = null;
         if (!football) {
             footballPanel = null;
             footballContent = null;
@@ -1612,11 +1748,11 @@ public final class MainActivity extends Activity {
         }
         shownKey = key;
         shownContent = content;
-        if (music || gaming || football) updateClock();
+        if (music || gaming || football || shortcuts) updateClock();
     }
 
     private static boolean usesCompactHeader(String key) {
-        return key != null && ("musica".equals(key) || "jogo".equals(key)
+        return key != null && ("musica".equals(key) || "jogo".equals(key) || "atalhos".equals(key)
             || "evento".equals(key) || key.startsWith("placar-"));
     }
 
