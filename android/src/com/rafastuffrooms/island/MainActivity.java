@@ -1,12 +1,15 @@
 package com.rafastuffrooms.island;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -32,6 +35,8 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -46,6 +51,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
@@ -61,10 +67,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.DoubleConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class MainActivity extends Activity {
     private static final int PROTOCOL = 1;
+    private static final int VOICE_PERMISSION = 36;
     private static final String ORIGIN = "http://127.0.0.1:8765";
     private static final String API = "/api/v" + PROTOCOL;
     private static final int SURFACE = 0xDF101229;
@@ -97,6 +105,7 @@ public final class MainActivity extends Activity {
     private ScheduledExecutorService polling;
     private ExecutorService controls;
     private ExecutorService crestRequests;
+    private ExecutorService assistantRequests;
     private int session;
     private boolean landscape;
     private String shownKey;
@@ -110,13 +119,26 @@ public final class MainActivity extends Activity {
     private TextView compactTime;
     private TextView compactDate;
     private TextView connection;
+    private TextView assistantEntry;
+    private TextView voiceEntry;
     private TextView battery;
     private Icon wifi;
     private Icon bolt;
     private BatteryFill batteryFill;
     private ConnectivityManager connectivity;
     private ScrollView scroll;
+    private FrameLayout screens;
+    private LinearLayout dashboard;
     private LinearLayout stage;
+    private JSONObject latestPcState;
+    private AssistantSession assistantSession = new AssistantSession();
+    private AssistantPanel assistantPanel;
+    private boolean assistantBusy;
+    private String pendingAssistantMessage;
+    private String pendingVoiceQuery;
+    private IslandVoice voice;
+    private boolean resumed;
+    private String voiceStatus = "";
     private MusicPanel musicPanel;
     private FootballPanel footballPanel;
     private String footballContent;
@@ -137,11 +159,20 @@ public final class MainActivity extends Activity {
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         connectivity = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        Object retained = getLastNonConfigurationInstance();
+        if (retained instanceof AssistantSession) assistantSession = (AssistantSession) retained;
         createDashboard();
+        voice = new IslandVoice(this, new IslandVoice.Callback() {
+            @Override public void onRequest(String text) { onVoiceRequest(text); }
+            @Override public void onStatus(IslandVoice.State state) { onVoiceStatus(state); }
+        });
+        updateVoiceEntry();
         showStatus("Conectando por USB", MUTED);
         showIdle();
+        if (assistantSession.open) openAssistant();
     }
 
     @Override protected void onStart() {
@@ -152,7 +183,20 @@ public final class MainActivity extends Activity {
         polling = Executors.newSingleThreadScheduledExecutor();
         controls = Executors.newSingleThreadExecutor();
         crestRequests = Executors.newFixedThreadPool(2);
+        assistantRequests = Executors.newSingleThreadExecutor();
         polling.scheduleWithFixedDelay(() -> refresh(currentSession), 0, 1, TimeUnit.SECONDS);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        syncVoice();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        syncVoice();
+        super.onPause();
     }
 
     @Override protected void onStop() {
@@ -160,11 +204,46 @@ public final class MainActivity extends Activity {
         polling.shutdownNow();
         controls.shutdownNow();
         crestRequests.shutdownNow();
+        assistantRequests.shutdownNow();
+        assistantBusy = false;
+        latestPcState = null;
+        if (assistantPanel != null) {
+            refreshAssistantMessages();
+            assistantPanel.setBusy(false);
+            if (pendingAssistantMessage != null) {
+                assistantSession.interruptedDraft = pendingAssistantMessage;
+                assistantPanel.setDraft(pendingAssistantMessage);
+                assistantPanel.setError("O pedido anterior foi interrompido.");
+            }
+        }
+        pendingAssistantMessage = null;
+        pendingVoiceQuery = null;
         pendingCrests.clear();
         if (currentArtwork == null) artworkPath = null;
         ui.removeCallbacks(clockTick);
         unregisterReceiver(batteryEvents);
         super.onStop();
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return assistantSession;
+    }
+
+    @Override public void onBackPressed() {
+        if (assistantPanel != null) closeAssistant();
+        else super.onBackPressed();
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != VOICE_PERMISSION) return;
+        if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
+            assistantSession.voiceEnabled = false;
+            voiceStatus = "Permissão de microfone não concedida.";
+            Toast.makeText(this, voiceStatus, Toast.LENGTH_SHORT).show();
+        }
+        syncVoice();
+        updateVoiceEntry();
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {
@@ -179,6 +258,7 @@ public final class MainActivity extends Activity {
 
     private void createDashboard() {
         LinearLayout root = column();
+        dashboard = root;
         root.setBackground(new WaveBackground());
         int side = dp(landscape ? 34 : 26);
         int top = dp(landscape ? 17 : 24);
@@ -206,9 +286,32 @@ public final class MainActivity extends Activity {
         stage.setGravity(Gravity.CENTER);
         scroll.addView(stage, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
         connection = label("", 12, MUTED, true);
-        root.addView(connection, new LinearLayout.LayoutParams(-2, -2));
-        setContentView(root);
+        footer.addView(connection, new LinearLayout.LayoutParams(0, -2, 1));
+        assistantEntry = label("Assistente", 13, TEXT, true);
+        GradientDrawable entrySurface = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, new int[] {0xC140285E, 0xC11B2451});
+        entrySurface.setCornerRadius(dp(14));
+        assistantEntry.setBackground(entrySurface);
+        assistantEntry.setPadding(dp(12), 0, dp(12), 0);
+        assistantEntry.setGravity(Gravity.CENTER);
+        assistantEntry.setFocusable(true);
+        assistantEntry.setOnClickListener(view -> openAssistant());
+        footer.addView(assistantEntry, new LinearLayout.LayoutParams(-2, dp(33)));
+        voiceEntry = label("Voz", 13, TEXT, true);
+        voiceEntry.setPadding(dp(11), 0, dp(11), 0);
+        voiceEntry.setGravity(Gravity.CENTER);
+        voiceEntry.setFocusable(true);
+        voiceEntry.setOnClickListener(view -> toggleVoice());
+        LinearLayout.LayoutParams voiceSize = new LinearLayout.LayoutParams(-2, dp(33));
+        voiceSize.setMarginStart(dp(6));
+        footer.addView(voiceEntry, voiceSize);
+        root.addView(footer);
+        screens = new FrameLayout(this);
+        screens.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(screens);
         root.requestApplyInsets();
     }
 
@@ -336,8 +439,11 @@ public final class MainActivity extends Activity {
             }
             ui.post(() -> {
                 if (currentSession != session) return;
+                boolean connected = latestPcState != null;
+                latestPcState = state;
                 showStatus(join("USB conectado", value(state, "version")), ACCENT);
-                render(state);
+                if (assistantPanel == null) render(state);
+                else if (!connected && !assistantBusy) loadAssistantSettings();
             });
         } catch (IOException | org.json.JSONException error) {
             offline(currentSession, false);
@@ -357,8 +463,13 @@ public final class MainActivity extends Activity {
     }
 
     private static byte[] readResponse(HttpURLConnection request, int limit) throws IOException {
+        return readResponse(request.getInputStream(), limit);
+    }
+
+    private static byte[] readResponse(InputStream stream, int limit) throws IOException {
+        if (stream == null) return new byte[0];
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        try (InputStream input = request.getInputStream()) {
+        try (InputStream input = stream) {
             byte[] chunk = new byte[4096];
             for (int count; (count = input.read(chunk)) != -1;) {
                 if (buffer.size() + count > limit) throw new IOException("Response too large");
@@ -368,15 +479,375 @@ public final class MainActivity extends Activity {
         return buffer.toByteArray();
     }
 
+    private void openAssistant() {
+        if (assistantPanel != null) return;
+        assistantSession.open = true;
+        assistantPanel = new AssistantPanel(this, landscape, new AssistantPanel.Host() {
+            @Override public void send(String text) { sendAssistantMessage(text); }
+            @Override public void save(String endpoint, String model, String key) {
+                saveAssistantSettings(endpoint, model, key);
+            }
+            @Override public void close() { closeAssistant(); }
+        });
+        setAssistantConfiguration();
+        refreshAssistantMessages();
+        if (assistantSession.interruptedDraft != null) {
+            assistantPanel.setDraft(assistantSession.interruptedDraft);
+            assistantSession.interruptedDraft = null;
+        }
+        if (pendingAssistantMessage != null) assistantPanel.addMessage("user", pendingAssistantMessage);
+        assistantPanel.setBusy(assistantBusy);
+        assistantPanel.setVoiceStatus(assistantSession.voiceEnabled ? voiceStatus : "");
+        screens.addView(assistantPanel, new FrameLayout.LayoutParams(-1, -1));
+        dashboard.setVisibility(View.GONE);
+        if (latestPcState == null) {
+            showAssistantError("Conecte o celular por USB para usar o assistente.");
+        } else if (!assistantBusy) {
+            loadAssistantSettings();
+        }
+    }
+
+    private void toggleVoice() {
+        if (assistantSession.voiceEnabled) {
+            assistantSession.voiceEnabled = false;
+            pendingVoiceQuery = null;
+            syncVoice();
+        } else if (!assistantSession.voiceExplained) {
+            new AlertDialog.Builder(this)
+                .setTitle("Ativar a escuta de Island?")
+                .setMessage("Com o app aberto, o microfone escuta pela palavra Island. "
+                    + "O serviço de reconhecimento do Android pode usar a internet, dependendo do aparelho.")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Ativar voz", (dialog, button) -> {
+                    assistantSession.voiceExplained = true;
+                    enableVoice();
+                })
+                .show();
+        } else {
+            enableVoice();
+        }
+    }
+
+    private void enableVoice() {
+        assistantSession.voiceEnabled = true;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, VOICE_PERMISSION);
+        } else {
+            syncVoice();
+        }
+    }
+
+    private void syncVoice() {
+        if (voice == null) return;
+        if (resumed && assistantSession.voiceEnabled && pendingAssistantMessage == null
+            && pendingVoiceQuery == null
+            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            voice.start();
+        } else {
+            voice.stop();
+        }
+        updateVoiceEntry();
+    }
+
+    private void onVoiceStatus(IslandVoice.State state) {
+        if (!assistantSession.voiceEnabled) {
+            updateVoiceEntry();
+            return;
+        }
+        switch (state) {
+            case LISTENING:
+                voiceStatus = "Escutando por Island";
+                break;
+            case WAITING_FOR_REQUEST:
+                if (!resumed) return;
+                voiceStatus = "Ouvindo seu pedido…";
+                openAssistant();
+                break;
+            case UNAVAILABLE:
+                voiceStatus = "Reconhecimento de voz indisponível";
+                break;
+            case ERROR:
+                voiceStatus = "Não foi possível ouvir. Tente novamente.";
+                break;
+            default:
+                voiceStatus = "Escuta em pausa";
+                break;
+        }
+        updateVoiceEntry();
+    }
+
+    private void updateVoiceEntry() {
+        boolean enabled = assistantSession.voiceEnabled;
+        voiceEntry.setText(enabled ? "Voz ligada" : "Voz");
+        voiceEntry.setTextColor(enabled ? ACCENT : MUTED);
+        String description = enabled ? voiceStatus + ". Desativar escuta de Island" : "Ativar escuta de Island";
+        voiceEntry.setContentDescription(description);
+        voiceEntry.setTooltipText(description);
+        if (assistantPanel != null) assistantPanel.setVoiceStatus(enabled ? voiceStatus : "");
+    }
+
+    private void onVoiceRequest(String text) {
+        if (!resumed || !assistantSession.voiceEnabled || pendingAssistantMessage != null) return;
+        openAssistant();
+        if (assistantBusy) {
+            pendingVoiceQuery = text;
+            syncVoice();
+        } else {
+            sendAssistantMessage(text);
+        }
+    }
+
+    private void sendPendingVoiceQuery() {
+        if (pendingVoiceQuery == null) return;
+        String recognized = pendingVoiceQuery;
+        pendingVoiceQuery = null;
+        if (resumed && assistantSession.voiceEnabled && assistantPanel != null) {
+            sendAssistantMessage(recognized);
+        }
+        syncVoice();
+    }
+
+    private void closeAssistant() {
+        if (assistantPanel == null) return;
+        InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(assistantPanel.getWindowToken(), 0);
+        screens.removeView(assistantPanel);
+        assistantPanel = null;
+        assistantSession.open = false;
+        dashboard.setVisibility(View.VISIBLE);
+        if (latestPcState == null) showIdle();
+        else render(latestPcState);
+        updateClock();
+    }
+
+    private void setAssistantConfiguration() {
+        if (assistantPanel != null) {
+            assistantPanel.setConfiguration(assistantSession.endpoint, assistantSession.model, assistantSession.hasKey);
+        }
+    }
+
+    private void refreshAssistantMessages() {
+        if (assistantPanel == null) return;
+        assistantPanel.clearMessages();
+        for (ChatMessage message : assistantSession.history) {
+            assistantPanel.addMessage(message.role, message.text);
+        }
+    }
+
+    private void loadAssistantSettings() {
+        requestAssistant("/assistant/settings", null, response -> {
+            applyAssistantSettings(response);
+            if (assistantPanel != null && assistantSession.endpoint.isEmpty()) assistantPanel.showSettings();
+        }, this::showAssistantError);
+    }
+
+    private void applyAssistantSettings(JSONObject response) {
+        assistantSession.endpoint = value(response, "endpoint");
+        assistantSession.model = value(response, "model");
+        assistantSession.hasKey = response.optBoolean("hasKey");
+        setAssistantConfiguration();
+    }
+
+    private void saveAssistantSettings(String endpoint, String model, String key) {
+        if (!assistantReady()) return;
+        endpoint = endpoint.trim();
+        model = model.trim();
+        key = key.trim();
+        if (!endpoint.startsWith("https://") || endpoint.length() > 2048 || model.isEmpty()
+            || model.length() > 128 || key.length() > 2048) {
+            showAssistantError("Informe um endereço HTTPS e um modelo válido.");
+            return;
+        }
+        try {
+            JSONObject settings = new JSONObject().put("endpoint", endpoint).put("model", model);
+            if (!key.isEmpty()) settings.put("apiKey", key);
+            requestAssistant("/assistant/settings", settings, response -> {
+                applyAssistantSettings(response);
+                if (assistantPanel != null) assistantPanel.showChat();
+            }, this::showAssistantError);
+        } catch (org.json.JSONException error) {
+            showAssistantError("Não foi possível preparar a configuração.");
+        }
+    }
+
+    private void sendAssistantMessage(String requested) {
+        String text = requested.trim();
+        if (text.isEmpty()) return;
+        assistantSession.interruptedDraft = null;
+        if (!assistantReady()) {
+            if (assistantPanel != null) assistantPanel.setDraft(text);
+            return;
+        }
+        if (assistantSession.endpoint.isEmpty() || assistantSession.model.isEmpty()) {
+            if (assistantPanel != null) {
+                assistantPanel.setDraft(text);
+                assistantPanel.showSettings();
+            }
+            showAssistantError("Configure um provedor e um modelo antes de conversar.");
+            return;
+        }
+        if (text.length() > 4000) {
+            if (assistantPanel != null) assistantPanel.setDraft(text);
+            showAssistantError("A mensagem deve ter até 4.000 caracteres.");
+            return;
+        }
+        try {
+            JSONObject request = new JSONObject().put("messages", assistantHistory(text));
+            pendingAssistantMessage = text;
+            syncVoice();
+            if (assistantPanel != null) assistantPanel.addMessage("user", text);
+            requestAssistant("/assistant", request, response -> {
+                String reply = value(response, "reply");
+                if (reply.trim().isEmpty()) {
+                    assistantSendFailed(text, "O provedor não retornou uma resposta.");
+                    return;
+                }
+                pendingAssistantMessage = null;
+                syncVoice();
+                assistantSession.history.add(new ChatMessage("user", text));
+                assistantSession.history.add(new ChatMessage("assistant", reply));
+                while (assistantSession.history.size() > 60) {
+                    assistantSession.history.subList(0, 2).clear();
+                }
+                refreshAssistantMessages();
+            }, error -> assistantSendFailed(text, error));
+        } catch (org.json.JSONException error) {
+            assistantSendFailed(text, "Não foi possível preparar a mensagem.");
+        }
+    }
+
+    private JSONArray assistantHistory(String text) throws org.json.JSONException {
+        List<ChatMessage> history = assistantSession.history;
+        int start = history.size();
+        int remaining = 16000 - text.length();
+        while (start >= 2 && history.size() - start < 18) {
+            int turnLength = history.get(start - 2).outgoing().length() + history.get(start - 1).outgoing().length();
+            if (turnLength > remaining) break;
+            remaining -= turnLength;
+            start -= 2;
+        }
+        JSONArray messages = new JSONArray();
+        for (int index = start; index < history.size(); index++) {
+            ChatMessage message = history.get(index);
+            messages.put(new JSONObject().put("role", message.role).put("content", message.outgoing()));
+        }
+        return messages.put(new JSONObject().put("role", "user").put("content", text));
+    }
+
+    private void assistantSendFailed(String text, String error) {
+        pendingAssistantMessage = null;
+        syncVoice();
+        refreshAssistantMessages();
+        if (assistantPanel != null) assistantPanel.setDraft(text);
+        showAssistantError(error);
+    }
+
+    private boolean assistantReady() {
+        if (latestPcState == null || assistantRequests == null || assistantRequests.isShutdown()) {
+            showAssistantError("Conecte o celular por USB para usar o assistente.");
+            return false;
+        }
+        return !assistantBusy;
+    }
+
+    private void showAssistantError(String error) {
+        if (assistantPanel != null) assistantPanel.setError(error);
+    }
+
+    private void requestAssistant(String path, JSONObject body, Consumer<JSONObject> success, Consumer<String> failure) {
+        if (!assistantReady()) return;
+        assistantBusy = true;
+        if (assistantPanel != null) {
+            assistantPanel.setError("");
+            assistantPanel.setBusy(true);
+        }
+        int currentSession = session;
+        assistantRequests.execute(() -> {
+            try {
+                JSONObject response = exchangeAssistant(path, body);
+                ui.post(() -> {
+                    if (finishAssistantRequest(currentSession)) {
+                        success.accept(response);
+                        sendPendingVoiceQuery();
+                    }
+                });
+            } catch (AssistantFailure error) {
+                String description = error.getMessage();
+                ui.post(() -> {
+                    if (finishAssistantRequest(currentSession)) {
+                        failure.accept(description);
+                        sendPendingVoiceQuery();
+                    }
+                });
+            } catch (IOException | org.json.JSONException error) {
+                String description = error instanceof SocketTimeoutException
+                    ? "A resposta demorou demais. Tente novamente."
+                    : "Não foi possível receber a resposta do Island no Windows.";
+                ui.post(() -> {
+                    if (finishAssistantRequest(currentSession)) {
+                        failure.accept(description);
+                        sendPendingVoiceQuery();
+                    }
+                });
+            }
+        });
+    }
+
+    private boolean finishAssistantRequest(int currentSession) {
+        if (currentSession != session) return false;
+        assistantBusy = false;
+        if (assistantPanel != null) assistantPanel.setBusy(false);
+        return true;
+    }
+
+    private static JSONObject exchangeAssistant(String path, JSONObject body)
+        throws IOException, org.json.JSONException, AssistantFailure {
+        HttpURLConnection request = openRequest(API + path);
+        request.setReadTimeout(32_000);
+        try {
+            if (body != null) {
+                byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+                request.setRequestMethod("POST");
+                request.setRequestProperty("Content-Type", "application/json");
+                request.setDoOutput(true);
+                request.setFixedLengthStreamingMode(data.length);
+                try (OutputStream output = request.getOutputStream()) {
+                    output.write(data);
+                }
+            }
+            int status = request.getResponseCode();
+            if (status == 404 && path.endsWith("/settings")) {
+                throw new AssistantFailure("Atualize o Island no Windows para usar o assistente.");
+            }
+            boolean ok = status >= 200 && status < 300;
+            byte[] data = readResponse(ok ? request.getInputStream() : request.getErrorStream(), 256 * 1024);
+            if (ok) return new JSONObject(new String(data, StandardCharsets.UTF_8));
+            String message = "";
+            try {
+                message = value(new JSONObject(new String(data, StandardCharsets.UTF_8)), "error");
+            } catch (org.json.JSONException ignored) {
+                // Older Island versions may return a plain HTTP error.
+            }
+            throw new AssistantFailure(message.isEmpty() ? "O assistente não respondeu." : message);
+        } finally {
+            request.disconnect();
+        }
+    }
+
     private void offline(int currentSession, boolean incompatible) {
         ui.post(() -> {
             if (currentSession != session) return;
+            boolean wasConnected = latestPcState != null;
+            latestPcState = null;
             if (incompatible) {
                 showStatus("Versão incompatível", OFFLINE);
             } else {
                 showStatus("Aguardando o Island", OFFLINE);
             }
-            showIdle();
+            if (assistantPanel == null) showIdle();
+            else if (wasConnected && !assistantBusy) {
+                assistantPanel.setError("Conexão USB com o Island interrompida.");
+            }
         });
     }
 
@@ -460,6 +931,12 @@ public final class MainActivity extends Activity {
             music.optDouble("position", 0), music.optDouble("length", 0), null,
             transportAction(capabilities, "previous", track), transportAction(capabilities, "playPause", track),
             transportAction(capabilities, "next", track), transportAction(capabilities, "repeat", track), seek);
+        if (capabilities == null) {
+            musicPanel.setControlNotice("Atualize o Island no Windows para liberar os controles.");
+        } else if (!allowed(capabilities, "playPause") && !allowed(capabilities, "previous")
+            && !allowed(capabilities, "next") && !allowed(capabilities, "repeat") && seek == null) {
+            musicPanel.setControlNotice("O player do Windows não liberou os controles desta faixa.");
+        }
         return musicPanel;
     }
 
@@ -707,7 +1184,7 @@ public final class MainActivity extends Activity {
         boolean idle = "clock".equals(key);
         boolean music = "musica".equals(key);
         boolean football = "evento".equals(key) || key.startsWith("placar-");
-        compactHeader.setVisibility(music || football ? View.VISIBLE : View.GONE);
+        compactHeader.setVisibility(usesCompactHeader(key) ? View.VISIBLE : View.GONE);
         if (!music) {
             musicPanel = null;
             visibleArtworkPath = null;
@@ -732,6 +1209,10 @@ public final class MainActivity extends Activity {
         shownKey = key;
         shownContent = content;
         if (music || football) updateClock();
+    }
+
+    private static boolean usesCompactHeader(String key) {
+        return key != null && ("musica".equals(key) || "evento".equals(key) || key.startsWith("placar-"));
     }
 
     private LinearLayout card(String title, String detail, int accent, boolean highlighted) {
@@ -804,6 +1285,37 @@ public final class MainActivity extends Activity {
     private static String metric(JSONObject object, String key, String prefix, String suffix) {
         double reading = object == null ? Double.NaN : object.optDouble(key);
         return Double.isFinite(reading) ? prefix + Math.round(reading) + suffix : "";
+    }
+
+    private static final class AssistantSession {
+        final List<ChatMessage> history = new ArrayList<>();
+        boolean open;
+        String endpoint = "";
+        String model = "";
+        boolean hasKey;
+        String interruptedDraft;
+        boolean voiceExplained;
+        boolean voiceEnabled;
+    }
+
+    private static final class ChatMessage {
+        final String role;
+        final String text;
+
+        ChatMessage(String role, String text) {
+            this.role = role;
+            this.text = text;
+        }
+
+        String outgoing() {
+            if (text.length() <= 4000) return text;
+            int end = Character.isHighSurrogate(text.charAt(3999)) ? 3999 : 4000;
+            return text.substring(0, end);
+        }
+    }
+
+    private static final class AssistantFailure extends Exception {
+        AssistantFailure(String message) { super(message); }
     }
 
     private static final class Icon extends View {

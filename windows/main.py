@@ -25,6 +25,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from shiboken6 import delete as delete_qt
 
 from apps import discover_apps
+from assistant import Assistant
 from phone import PhoneServer
 from telemetry import sample_gaming
 from config import (
@@ -886,7 +887,7 @@ def main():
         nonlocal phone
         if phone is None:
             try:
-                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media)
+                phone = PhoneServer(ui / "phone.html", bridge.queue_phone_media, Assistant(APP_DIR))
             except OSError as exc:
                 return str(exc)
             sync_phone()

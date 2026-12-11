@@ -14,6 +14,9 @@ PROTOCOL = 1
 ANDROID_TIMEOUT = 5.0
 MEDIA_PATH = f"/api/v{PROTOCOL}/media"
 MEDIA_ACTIONS = {"playPause", "previous", "next", "seek", "repeat"}
+ASSISTANT_PATH = f"/api/v{PROTOCOL}/assistant"
+ASSISTANT_SETTINGS = f"{ASSISTANT_PATH}/settings"
+MAX_ASSISTANT_BODY = 192 * 1024
 CREST_PATH = re.compile(rf"/api/v{PROTOCOL}/football/crest\?id=([0-9]{{1,8}})")
 MAX_CREST_SIZE = 1024 * 1024
 
@@ -43,12 +46,13 @@ def _crest_png(directory, team_id):
 class PhoneServer(ThreadingHTTPServer):
     allow_reuse_address = not hasattr(socket, "SO_EXCLUSIVEADDRUSE")
 
-    def __init__(self, page, on_media_command=None):
+    def __init__(self, page, on_media_command=None, assistant=None):
         self.page = page.read_bytes()
         self.crest_directory = page.with_name("crests")
         self.snapshot = b'{}'
         self.artwork = None
         self.on_media_command = on_media_command
+        self.assistant = assistant
         self.last_android_request = float('-inf')
         super().__init__(("127.0.0.1", PORT), PhoneHandler)
 
@@ -73,6 +77,9 @@ class PhoneHandler(BaseHTTPRequestHandler):
     timeout = 4
 
     def do_GET(self):
+        if self.path in (ASSISTANT_PATH, ASSISTANT_SETTINGS):
+            self._assistant_request()
+            return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}":
             self.send_error(403)
             return
@@ -113,6 +120,9 @@ class PhoneHandler(BaseHTTPRequestHandler):
             self.server.last_android_request = monotonic()
 
     def do_POST(self):
+        if self.path in (ASSISTANT_PATH, ASSISTANT_SETTINGS):
+            self._assistant_request()
+            return
         if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
             self.send_error(403)
             return
@@ -120,10 +130,7 @@ class PhoneHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         try:
-            size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 1024 or self.headers.get_content_type() != "application/json":
-                raise ValueError
-            payload = json.loads(self.rfile.read(size))
+            payload = self._read_json(1024)
             track = payload.get("track")
             action = payload.get("action")
             if not isinstance(track, str) or not isinstance(action, str) or action not in MEDIA_ACTIONS:
@@ -131,7 +138,7 @@ class PhoneHandler(BaseHTTPRequestHandler):
             position = payload.get("position", 0)
             if action == "seek" and (type(position) not in (int, float) or not 0 <= position <= 2**53 / 10_000_000):
                 raise ValueError
-        except (AttributeError, ValueError, TimeoutError):
+        except (ValueError, TimeoutError, RecursionError):
             self.send_error(400)
             return
         music = json.loads(self.server.snapshot).get("music", {})
@@ -147,6 +154,43 @@ class PhoneHandler(BaseHTTPRequestHandler):
             self.send_error(429)
             return
         self._respond(202)
+
+    def _read_json(self, max_size):
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None:
+            raise ValueError
+        size = int(lengths[0])
+        if not 0 < size <= max_size or self.headers.get_content_type() != "application/json":
+            raise ValueError
+        raw = self.rfile.read(size)
+        if len(raw) != size:
+            raise ValueError
+        payload = json.loads(raw)
+        if not isinstance(payload, dict):
+            raise ValueError
+        return payload
+
+    def _assistant_request(self):
+        assistant = self.server.assistant
+        if self.headers.get("Host") != f"127.0.0.1:{PORT}" or self.headers.get("X-Island-Client") != "android":
+            status, body = 403, {"error": "Abra o app Island para usar o assistente."}
+        elif assistant is None:
+            status, body = 503, {"error": "O assistente está indisponível no Windows."}
+        elif self.command == "GET":
+            if self.path == ASSISTANT_SETTINGS:
+                status, body = assistant.settings()
+            else:
+                status, body = 405, {"error": "Envie uma mensagem pelo app Island."}
+        else:
+            try:
+                payload = self._read_json(16_384 if self.path == ASSISTANT_SETTINGS else MAX_ASSISTANT_BODY)
+            except (ValueError, TimeoutError, RecursionError):
+                status, body = 400, {"error": "O conteúdo do pedido está inválido ou é grande demais."}
+            else:
+                status, body = (
+                    assistant.configure(payload) if self.path == ASSISTANT_SETTINGS else assistant.chat(payload)
+                )
+        self._respond(status, json.dumps(body, ensure_ascii=True).encode("utf-8"), "application/json; charset=utf-8")
 
     def _respond(self, status, body=b'', content_type="application/json"):
         self.send_response(status)

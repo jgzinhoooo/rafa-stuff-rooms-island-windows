@@ -1,5 +1,11 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.2.0
+- **Android 1.3.0** com Assistente. Configure um endpoint compatível com Chat Completions, o modelo e a própria chave no app.
+- O Windows envia as mensagens ao provedor escolhido por HTTPS e protege a chave para o usuário local.
+- Escuta opcional no Android para iniciar uma pergunta dizendo **Island**. O app usa o reconhecimento de voz configurado no aparelho.
+- A tela de música indica quando o Island do Windows precisa de atualização para liberar os controles.
+
 ## v2.1.0
 - **Android 1.2.0** com relógio, data e bateria do celular sobre um fundo de ondas violeta e azul.
 - A tela de música recebe capa, faixa, artista e progresso do Windows. Os controles disponíveis são enviados ao player pelo cabo USB.

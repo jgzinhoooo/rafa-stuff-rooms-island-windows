@@ -45,6 +45,7 @@ final class MusicPanel extends LinearLayout {
     private final TextView duration;
     private final ImageButton toggle;
     private final ImageButton repeat;
+    private final TextView controlNotice;
     private Bitmap displayedArtwork;
     private double length;
     private boolean dragging;
@@ -169,7 +170,18 @@ final class MusicPanel extends LinearLayout {
         toggle = addControl(controls, Icon.PAUSE, "Pausar", toggleAction, true);
         addControl(controls, Icon.NEXT, "Próxima faixa", nextAction, false);
         repeat = addControl(controls, Icon.REPEAT, "Repetir", repeatAction, false);
+        controlNotice = label("", 13, MUTED, false);
+        controlNotice.setGravity(Gravity.CENTER);
+        controlNotice.setVisibility(View.GONE);
+        LayoutParams noticeSize = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        noticeSize.topMargin = dp(12);
+        addView(controlNotice, noticeSize);
         setPlayback(playing, positionSeconds, lengthSeconds);
+    }
+
+    void setControlNotice(String message) {
+        controlNotice.setText(message);
+        controlNotice.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     void setArtwork(Bitmap artwork) {
