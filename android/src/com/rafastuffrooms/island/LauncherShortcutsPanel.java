@@ -84,6 +84,8 @@ final class LauncherShortcutsPanel extends LinearLayout {
     private final ViewTreeObserver.OnScrollChangedListener scrolling = this::queueIconLoad;
     private final ViewTreeObserver.OnGlobalLayoutListener layout = this::queueIconLoad;
     private ViewTreeObserver observer;
+    private final LinearLayout computer;
+    private final Drawable standaloneFrame;
     private final TextView connection;
     private final TextView notices;
     private final TextView edit;
@@ -116,7 +118,8 @@ final class LauncherShortcutsPanel extends LinearLayout {
         favorites = new LinkedHashSet<>(preferences.getStringSet("favorites", Collections.emptySet()));
         setOrientation(VERTICAL);
         setFocusableInTouchMode(true);
-        setBackground(new NeonFrame(dp(landscape ? 32 : 25), dp(1.25f)));
+        standaloneFrame = new NeonFrame(dp(landscape ? 32 : 25), dp(1.25f));
+        setBackground(standaloneFrame);
         setPadding(dp(landscape ? 11 : 12), dp(landscape ? 11 : 12),
             dp(landscape ? 11 : 12), dp(landscape ? 11 : 12));
         LinearLayout header = row();
@@ -136,7 +139,7 @@ final class LauncherShortcutsPanel extends LinearLayout {
         }
         edit = button("Editar", this::toggleEditing);
         header.addView(edit);
-        LinearLayout computer = column();
+        computer = column();
         computer.setPadding(dp(10), dp(6), dp(10), dp(6));
         computer.setBackground(surface(13, 0xB02E1750, 0x9A19294B, 0x67745AAB));
         computer.addView(label("Meu PC", 12, TEXT, true));
@@ -222,6 +225,13 @@ final class LauncherShortcutsPanel extends LinearLayout {
         pages.addView(more, moreSize);
         rebuild();
         update(null, false, false, false, "");
+    }
+
+    void setEmbedded(boolean embedded) {
+        int visibility = embedded ? GONE : VISIBLE;
+        if (computer.getVisibility() == visibility) return;
+        computer.setVisibility(visibility);
+        setBackground(embedded ? null : standaloneFrame);
     }
 
     void update(JSONArray items, boolean connected, boolean loading, boolean upgradeRequired,

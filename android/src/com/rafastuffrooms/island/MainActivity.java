@@ -488,6 +488,7 @@ public final class MainActivity extends Activity {
 
     private void attachDrawerContent() {
         if (navigationDrawer == null) return;
+        if (launcherPanel != null) launcherPanel.setEmbedded(true);
         View content = assistantVisible() ? assistantPanel : scroll;
         if (drawerContent == content) return;
         restoreDrawerContent();
@@ -514,6 +515,7 @@ public final class MainActivity extends Activity {
         navigationDrawer = null;
         drawerPreview = null;
         drawerBattery = null;
+        if (launcherPanel != null) launcherPanel.setEmbedded(false);
         shell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         selectedAt = SystemClock.elapsedRealtime();
         updateAssistantVisibility(latestPcState);
@@ -1404,6 +1406,7 @@ public final class MainActivity extends Activity {
         if (!"atalhos".equals(shownKey)) {
             replaceScene("atalhos", "", launcherPanel);
         }
+        launcherPanel.setEmbedded(navigationDrawer != null);
         syncLauncherCatalog();
         updateLauncherPanel();
     }
