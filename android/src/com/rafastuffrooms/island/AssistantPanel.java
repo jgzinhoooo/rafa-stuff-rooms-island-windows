@@ -2,14 +2,17 @@ package com.rafastuffrooms.island;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.text.method.PasswordTransformationMethod;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -38,6 +41,14 @@ final class AssistantPanel extends LinearLayout {
 
     private final Host host;
     private final boolean landscape;
+    private final int baseSide;
+    private final int baseTop;
+    private final int baseBottom;
+    private final Rect visibleFrame = new Rect();
+    private final int[] screenLocation = new int[2];
+    private final ViewTreeObserver.OnGlobalLayoutListener windowLayout = this::fitVisibleWindow;
+    private ViewTreeObserver windowObserver;
+    private DisplayCutout cutout;
     private TextView title;
     private TextView error;
     private Button back;
@@ -69,25 +80,65 @@ final class AssistantPanel extends LinearLayout {
         setLayoutParams(new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         setFocusableInTouchMode(true);
         setBackground(new WaveBackground());
-        int side = dp(landscape ? 36 : 18);
-        int top = dp(landscape ? 12 : 16);
-        int bottom = dp(10);
-        setPadding(side, top, side, bottom);
+        baseSide = dp(landscape ? 36 : 18);
+        baseTop = dp(landscape ? 12 : 16);
+        baseBottom = dp(10);
+        setPadding(baseSide, baseTop, baseSide, baseBottom);
         setOnApplyWindowInsetsListener((view, insets) -> {
-            android.view.DisplayCutout cutout = insets.getDisplayCutout();
-            if (cutout != null) {
-                int gap = dp(8);
-                view.setPadding(Math.max(side, cutout.getSafeInsetLeft() + gap),
-                    Math.max(top, cutout.getSafeInsetTop() + gap),
-                    Math.max(side, cutout.getSafeInsetRight() + gap),
-                    Math.max(bottom, cutout.getSafeInsetBottom() + gap));
-            }
+            cutout = insets.getDisplayCutout();
+            fitVisibleWindow();
             return insets;
         });
         createHeader();
         createChat();
         createSettings();
         showChat();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        windowObserver = getViewTreeObserver();
+        windowObserver.addOnGlobalLayoutListener(windowLayout);
+        requestApplyInsets();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (windowObserver != null && windowObserver.isAlive()) {
+            windowObserver.removeOnGlobalLayoutListener(windowLayout);
+        }
+        windowObserver = null;
+        super.onDetachedFromWindow();
+    }
+
+    private void fitVisibleWindow() {
+        if (getWidth() == 0 || getHeight() == 0) return;
+        getWindowVisibleDisplayFrame(visibleFrame);
+        if (visibleFrame.isEmpty()) return;
+        getLocationOnScreen(screenLocation);
+        // A resized panel already ends at the visible frame and needs no keyboard padding.
+        int left = baseSide + Math.max(0, visibleFrame.left - screenLocation[0]);
+        int top = baseTop + Math.max(0, visibleFrame.top - screenLocation[1]);
+        int right = baseSide + Math.max(0, screenLocation[0] + getWidth() - visibleFrame.right);
+        int bottom = baseBottom + Math.max(0, screenLocation[1] + getHeight() - visibleFrame.bottom);
+        if (cutout != null) {
+            int gap = dp(8);
+            left = Math.max(left, cutout.getSafeInsetLeft() + gap);
+            top = Math.max(top, cutout.getSafeInsetTop() + gap);
+            right = Math.max(right, cutout.getSafeInsetRight() + gap);
+            bottom = Math.max(bottom, cutout.getSafeInsetBottom() + gap);
+        }
+        if (left == getPaddingLeft() && top == getPaddingTop() && right == getPaddingRight()
+            && bottom == getPaddingBottom()) return;
+        boolean keyboardCoveredPanel = bottom > getPaddingBottom();
+        setPadding(left, top, right, bottom);
+        View focus = findFocus();
+        if (settingsVisible && keyboardCoveredPanel && focus instanceof EditText) {
+            focus.post(() -> {
+                if (focus.isFocused()) {
+                    focus.requestRectangleOnScreen(new Rect(0, 0, focus.getWidth(), focus.getHeight()), true);
+                }
+            });
+        }
     }
 
     private void createHeader() {

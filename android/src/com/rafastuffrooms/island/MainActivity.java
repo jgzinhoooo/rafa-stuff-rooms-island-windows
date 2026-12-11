@@ -137,6 +137,7 @@ public final class MainActivity extends Activity {
     private String pendingAssistantMessage;
     private String pendingVoiceQuery;
     private IslandVoice voice;
+    private IslandVoice.State voiceState = IslandVoice.State.OFF;
     private boolean resumed;
     private String voiceStatus = "";
     private MusicPanel musicPanel;
@@ -550,6 +551,7 @@ public final class MainActivity extends Activity {
     }
 
     private void onVoiceStatus(IslandVoice.State state) {
+        voiceState = state;
         if (!assistantSession.voiceEnabled) {
             updateVoiceEntry();
             return;
@@ -578,8 +580,25 @@ public final class MainActivity extends Activity {
 
     private void updateVoiceEntry() {
         boolean enabled = assistantSession.voiceEnabled;
-        voiceEntry.setText(enabled ? "Voz ligada" : "Voz");
-        voiceEntry.setTextColor(enabled ? ACCENT : MUTED);
+        boolean unavailable = voiceState == IslandVoice.State.UNAVAILABLE || voiceState == IslandVoice.State.ERROR;
+        String label = "Voz";
+        if (enabled) {
+            switch (voiceState) {
+                case LISTENING:
+                case WAITING_FOR_REQUEST:
+                    label = "Ouvindo";
+                    break;
+                case UNAVAILABLE:
+                case ERROR:
+                    label = "Voz indisponível";
+                    break;
+                default:
+                    label = "Voz em pausa";
+                    break;
+            }
+        }
+        voiceEntry.setText(label);
+        voiceEntry.setTextColor(enabled ? (unavailable ? OFFLINE : ACCENT) : MUTED);
         String description = enabled ? voiceStatus + ". Desativar escuta de Island" : "Ativar escuta de Island";
         voiceEntry.setContentDescription(description);
         voiceEntry.setTooltipText(description);
@@ -607,6 +626,13 @@ public final class MainActivity extends Activity {
         syncVoice();
     }
 
+    private void restorePendingVoiceQuery() {
+        if (pendingVoiceQuery == null) return;
+        if (assistantPanel != null) assistantPanel.setDraft(pendingVoiceQuery);
+        pendingVoiceQuery = null;
+        syncVoice();
+    }
+
     private void closeAssistant() {
         if (assistantPanel == null) return;
         InputMethodManager keyboard = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -614,6 +640,9 @@ public final class MainActivity extends Activity {
         screens.removeView(assistantPanel);
         assistantPanel = null;
         assistantSession.open = false;
+        pendingVoiceQuery = null;
+        voice.stop();
+        syncVoice();
         dashboard.setVisibility(View.VISIBLE);
         if (latestPcState == null) showIdle();
         else render(latestPcState);
@@ -776,7 +805,7 @@ public final class MainActivity extends Activity {
                 ui.post(() -> {
                     if (finishAssistantRequest(currentSession)) {
                         failure.accept(description);
-                        sendPendingVoiceQuery();
+                        restorePendingVoiceQuery();
                     }
                 });
             } catch (IOException | org.json.JSONException error) {
@@ -786,7 +815,7 @@ public final class MainActivity extends Activity {
                 ui.post(() -> {
                     if (finishAssistantRequest(currentSession)) {
                         failure.accept(description);
-                        sendPendingVoiceQuery();
+                        restorePendingVoiceQuery();
                     }
                 });
             }

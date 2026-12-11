@@ -42,7 +42,7 @@ Ao fechar o app ou desconectar o cabo, a ilha volta ao desktop em alguns segundo
 
 ## Assistente com a sua API
 
-Com o **Island 2.2.0** no Windows e o **Android 1.3.0** conectados por USB, abra **Assistente** no celular. Informe o endpoint, o identificador do modelo e sua chave. Salve a configuração e envie uma mensagem para iniciar a conversa.
+Com o **Island 2.2.0** no Windows e o **Android 1.3.1** conectados por USB, abra **Assistente** no celular. Informe o endpoint, o identificador do modelo e sua chave. Salve a configuração e envie uma mensagem para iniciar a conversa.
 
 O assistente usa o formato Chat Completions. Use o modelo habilitado na sua conta e o endpoint apropriado ao provedor.
 
