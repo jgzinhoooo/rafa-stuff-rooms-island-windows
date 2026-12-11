@@ -34,7 +34,7 @@ O porte inclui placares e animações, atalhos do Menu Iniciar com ícones em al
 O app Android é compatível com Android 10 ou superior. A ocultação automática requer o **Island 2.0.9** ou superior no Windows. O painel fica em tela cheia, em pé ou deitado, com a tela ligada enquanto está aberto.
 
 1. Instale o [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) no PC e habilite a depuração USB no celular.
-2. Baixe o `Island-Android.apk` na [release mais recente](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/latest). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r Island-Android.apk`.
+2. Baixe o APK Android indicado na [release mais recente](https://github.com/jgzinhoooo/rafa-stuff-rooms-island-windows/releases/latest). Conecte o cabo, autorize este computador no Android e instale o APK com `adb install -r <arquivo-apk>`.
 3. Execute `adb reverse tcp:8765 tcp:8765` no PC e abra o **Island** nos dois dispositivos.
 4. A ilha desaparece do desktop quando o app conecta. No Android, a tela de repouso mostra relógio, data e bateria do celular sobre o papel de parede. O relógio dá lugar a uma atividade por vez, como um placar, alerta ou faixa tocando.
 
@@ -42,13 +42,13 @@ A partir do **Island 2.1.0**, a tela de música pode mostrar a capa e controlar 
 
 No **Android 1.3.3**, a capa começa sozinha no centro, desliza pro lado do título e, em seguida, o painel e os controles aparecem. O player continua na tela enquanto a sessão de mídia estiver ativa no Windows, mesmo com a faixa pausada.
 
-O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. Com música e jogo ativos, toque em **Gaming** para ver o desempenho ou em **Música** para voltar aos controles da faixa.
+O painel **Gaming** mostra o jogo detectado pelo Windows e suas métricas disponíveis no PC. No Android 1.6.1, use **Menu** para abrir o painel automático, **Música**, **Gaming**, **Atalhos**, **Controles do PC** ou **Assistente**.
 
 ### Atalhos do PC
 
-No **Android 1.6.0** conectado ao **Island 2.5.0** pelo cabo, toque em **Atalhos** para buscar e abrir aplicativos, jogos detectados e pastas padrão do Windows. Os favoritos ficam salvos no celular.
+Com o **Island 2.5.0** no PC e o cabo conectado, abra **Menu → Atalhos** para buscar e abrir aplicativos, jogos detectados e pastas padrão do Windows. Os favoritos ficam salvos no celular.
 
-Em **Controles do PC**, você pode ajustar ou silenciar o volume do Windows, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. Os botões **Música** e **Gaming** abrem os painéis quando há mídia ou um jogo disponível. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
+Em **Menu → Controles do PC**, você pode ajustar ou silenciar o volume do Windows, tirar um print da tela principal e iniciar ou parar a gravação de uma janela compatível pela Xbox Game Bar. Os prints ficam em **Imagens → Island** no PC. [Recursos de captura da Xbox Game Bar](https://support.microsoft.com/pt-br/accessibility/windows/use-a-screen-reader-to-record-your-screen-with-xbox-game-bar)
 
 ### Controles Gaming no PC
 

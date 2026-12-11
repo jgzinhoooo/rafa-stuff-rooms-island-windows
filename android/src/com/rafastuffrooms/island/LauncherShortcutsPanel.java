@@ -52,10 +52,6 @@ final class LauncherShortcutsPanel extends LinearLayout {
     interface Host {
         void launch(String id);
         void requestIcon(String id, String path);
-        void showMusic();
-        void showGaming();
-        void showControls();
-        void close();
     }
 
     private static final int TEXT = 0xFFF9F6FF;
@@ -91,9 +87,6 @@ final class LauncherShortcutsPanel extends LinearLayout {
     private final TextView connection;
     private final TextView notices;
     private final TextView edit;
-    private final TextView music;
-    private final TextView gaming;
-    private final TextView controls;
     private final TextView favoriteMode;
     private final LinearLayout favoritesRow;
     private final TextView emptyFavorites;
@@ -121,62 +114,13 @@ final class LauncherShortcutsPanel extends LinearLayout {
         columns = landscape ? (widthDp >= 770 ? 7 : 5) : (widthDp >= 355 ? 3 : 2);
         preferences = context.getSharedPreferences("island_launcher_shortcuts", Context.MODE_PRIVATE);
         favorites = new LinkedHashSet<>(preferences.getStringSet("favorites", Collections.emptySet()));
-        setOrientation(landscape ? HORIZONTAL : VERTICAL);
+        setOrientation(VERTICAL);
         setFocusableInTouchMode(true);
         setBackground(new NeonFrame(dp(landscape ? 32 : 25), dp(1.25f)));
         setPadding(dp(landscape ? 11 : 12), dp(landscape ? 11 : 12),
             dp(landscape ? 11 : 12), dp(landscape ? 11 : 12));
-        setBaselineAligned(false);
-
-        LinearLayout navigation = new LinearLayout(context);
-        navigation.setOrientation(landscape ? VERTICAL : HORIZONTAL);
-        navigation.setGravity(landscape ? Gravity.TOP : Gravity.CENTER_VERTICAL);
-        navigation.setBaselineAligned(false);
-        if (landscape) {
-            navigation.setPadding(dp(7), dp(6), dp(9), dp(6));
-            navigation.setBackground(surface(19, 0xB02E1750, 0x6B12192F, 0x4E875BC9));
-        }
-        LayoutParams navigationSize = new LayoutParams(
-            landscape ? dp(126) : LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-        if (landscape) navigationSize.setMarginEnd(dp(11));
-        else navigationSize.bottomMargin = dp(9);
-        addView(navigation, navigationSize);
-
-        LinearLayout computer = landscape ? column() : row();
-        computer.setGravity(Gravity.CENTER_VERTICAL);
-        TextView computerName = label("Meu PC", landscape ? 17 : 15, TEXT, true);
-        computerName.setPadding(0, 0, dp(6), 0);
-        computer.addView(computerName);
-        connection = label("Offline", 11, MUTED, true);
-        computer.addView(connection);
-        navigation.addView(computer, landscape ? fill() : new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-
-        music = navigationButton("Música", host::showMusic);
-        gaming = navigationButton("Gaming", host::showGaming);
-        controls = navigationButton("Controles do PC", host::showControls);
-        TextView back = navigationButton("Voltar", host::close);
-        if (landscape) {
-            TextView selected = label("Atalhos", 14, TEXT, true);
-            selected.setGravity(Gravity.CENTER_VERTICAL);
-            selected.setPadding(dp(9), dp(8), dp(9), dp(8));
-            selected.setBackground(surface(12, 0xCB8134CB, 0xCD352781, 0xC2926EF5));
-            LayoutParams selectedSize = fill();
-            selectedSize.topMargin = dp(15);
-            navigation.addView(selected, selectedSize);
-            for (TextView link : new TextView[] {music, gaming, controls, back}) {
-                LayoutParams linkSize = fill();
-                linkSize.topMargin = dp(6);
-                navigation.addView(link, linkSize);
-            }
-        } else {
-            navigation.addView(back);
-        }
-
-        LinearLayout workspace = column();
-        addView(workspace, new LayoutParams(landscape ? 0 : LayoutParams.MATCH_PARENT,
-            LayoutParams.WRAP_CONTENT, landscape ? 1 : 0));
         LinearLayout header = row();
-        workspace.addView(header, fill());
+        addView(header, fill());
         ImageView emblem = icon(Glyph.GRID, LAVENDER);
         LayoutParams emblemSize = new LayoutParams(dp(landscape ? 25 : 22), dp(landscape ? 25 : 22));
         emblemSize.setMarginEnd(dp(8));
@@ -192,27 +136,28 @@ final class LauncherShortcutsPanel extends LinearLayout {
         }
         edit = button("Editar", this::toggleEditing);
         header.addView(edit);
+        LinearLayout computer = column();
+        computer.setPadding(dp(10), dp(6), dp(10), dp(6));
+        computer.setBackground(surface(13, 0xB02E1750, 0x9A19294B, 0x67745AAB));
+        computer.addView(label("Meu PC", 12, TEXT, true));
+        connection = label("Offline", 10, MUTED, true);
+        computer.addView(connection);
+        LayoutParams computerSize = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        computerSize.setMarginStart(dp(6));
+        header.addView(computer, computerSize);
         if (!landscape) {
             LayoutParams searchSize = new LayoutParams(LayoutParams.MATCH_PARENT, dp(43));
             searchSize.topMargin = dp(8);
-            workspace.addView(search, searchSize);
-            LinearLayout links = row();
-            for (TextView link : new TextView[] {music, gaming, controls}) {
-                LayoutParams linkSize = new LayoutParams(0, LayoutParams.WRAP_CONTENT,
-                    link == controls ? 1.4f : 1);
-                if (links.getChildCount() > 0) linkSize.setMarginStart(dp(4));
-                links.addView(link, linkSize);
-            }
-            addSection(workspace, links);
+            addView(search, searchSize);
         }
 
         notices = label("", 12, MUTED, false);
         notices.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         notices.setVisibility(GONE);
-        addSection(workspace, notices);
+        addSection(this, notices);
 
         LinearLayout favoriteBox = section();
-        addSection(workspace, favoriteBox);
+        addSection(this, favoriteBox);
         LinearLayout favoriteHeader = row();
         favoriteBox.addView(favoriteHeader, fill());
         favoriteHeader.addView(heading(label("Favoritos", landscape ? 15 : 14, TEXT, true), Glyph.STAR),
@@ -238,7 +183,7 @@ final class LauncherShortcutsPanel extends LinearLayout {
         favoriteScroll.addView(favoritesRow);
 
         LinearLayout catalog = section();
-        addSection(workspace, catalog);
+        addSection(this, catalog);
         LinearLayout catalogHeader = landscape ? row() : column();
         catalog.addView(catalogHeader, fill());
         catalogCaption = label("Todos os atalhos", landscape ? 15 : 14, TEXT, true);
@@ -276,11 +221,11 @@ final class LauncherShortcutsPanel extends LinearLayout {
         moreSize.setMarginStart(dp(6));
         pages.addView(more, moreSize);
         rebuild();
-        update(null, false, false, false, "", false, false);
+        update(null, false, false, false, "");
     }
 
     void update(JSONArray items, boolean connected, boolean loading, boolean upgradeRequired,
-                String error, boolean hasMusic, boolean hasGame) {
+                String error) {
         if (!this.connected && connected) requestedIcons.clear();
         if (this.connected != connected) {
             this.connected = connected;
@@ -289,9 +234,6 @@ final class LauncherShortcutsPanel extends LinearLayout {
             for (Card card : visibleCards) card.updateAvailability();
         }
         if (this.loading != loading) this.loading = loading;
-        enableLink(music, connected && hasMusic);
-        enableLink(gaming, connected && hasGame);
-        enableLink(controls, true);
         String status = error == null ? "" : error.trim();
         if (status.isEmpty()) {
             if (!connected) status = "Conecte o Island no Windows pelo USB.";
@@ -551,12 +493,6 @@ final class LauncherShortcutsPanel extends LinearLayout {
         return line;
     }
 
-    private TextView navigationButton(String title, Runnable action) {
-        TextView button = button(title, action);
-        if (landscape) button.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        return button;
-    }
-
     private TextView button(String caption, Runnable action) {
         TextView button = new Link();
         button.setText(caption);
@@ -584,11 +520,6 @@ final class LauncherShortcutsPanel extends LinearLayout {
     private Drawable ripple(Drawable background, int radius) {
         return new RippleDrawable(ColorStateList.valueOf(0x51CDB7FF), background,
             surface(radius, 0xFFFFFFFF, 0xFFFFFFFF, 0));
-    }
-
-    private static void enableLink(TextView button, boolean enabled) {
-        button.setEnabled(enabled);
-        button.setAlpha(enabled ? 1 : .46f);
     }
 
     private ImageView icon(Glyph glyph, int color) {

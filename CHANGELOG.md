@@ -1,5 +1,8 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## Android v1.6.1
+- O botão **Menu** reúne os acessos ao painel automático, Música, Gaming, Atalhos, Controles do PC e Assistente.
+
 ## v2.5.0
 - **Android 1.6.0** com lançador Atalhos. Busque apps, jogos e pastas do PC, filtre por categoria e marque favoritos no celular.
 - **Controles do PC** reúne volume, captura da tela e gravação. Acesse essa tela a partir de Atalhos.

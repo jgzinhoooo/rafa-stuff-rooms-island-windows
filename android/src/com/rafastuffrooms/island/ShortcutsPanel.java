@@ -17,9 +17,6 @@ import org.json.JSONObject;
 final class ShortcutsPanel extends LinearLayout {
     interface Host {
         void runAction(String action);
-        void showMusic();
-        void showGaming();
-        void close();
     }
 
     private static final int TEXT = 0xFFF9F8FF;
@@ -33,8 +30,6 @@ final class ShortcutsPanel extends LinearLayout {
     private final Button mute;
     private final Button print;
     private final Button record;
-    private final Button music;
-    private final Button gaming;
     private final TextView status;
 
     ShortcutsPanel(Context context, boolean landscape, Host host) {
@@ -43,18 +38,9 @@ final class ShortcutsPanel extends LinearLayout {
         setPadding(dp(landscape ? 22 : 15), dp(14), dp(landscape ? 22 : 15), dp(15));
         setBackground(surface(28, 0xEE28174C, 0xEE0E2045, 0xAA7C78DD));
 
-        LinearLayout header = row();
         TextView heading = label("Controles do PC", landscape ? 28 : 25, TEXT, true);
         heading.setAccessibilityHeading(true);
-        header.addView(heading, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
-        music = button("Música", "Mostrar o player de música", host::showMusic, true);
-        gaming = button("Gaming", "Mostrar o painel Gaming", host::showGaming, false);
-        if (landscape) {
-            header.addView(music, wrapWithRightMargin(6));
-            header.addView(gaming, wrapWithRightMargin(6));
-        }
-        header.addView(button("Voltar", "Voltar ao painel", host::close, false));
-        addView(header, fill());
+        addView(heading, fill());
 
         LinearLayout sections = new LinearLayout(context);
         sections.setOrientation(landscape ? HORIZONTAL : VERTICAL);
@@ -104,23 +90,13 @@ final class ShortcutsPanel extends LinearLayout {
         if (!landscape) sectionSize.topMargin = dp(7);
         sections.addView(capture, sectionSize);
 
-        if (!landscape) {
-            LinearLayout navigation = row();
-            navigation.addView(music, weighted(1, 0));
-            navigation.addView(gaming, weighted(1, 7));
-            LayoutParams navigationSize = fill();
-            navigationSize.topMargin = dp(7);
-            addView(navigation, navigationSize);
-        }
-
         status = label("", 12, MUTED, false);
         status.setGravity(Gravity.CENTER);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addView(status, fill());
     }
 
-    void update(JSONObject capabilities, boolean connected, boolean hasMusic, boolean hasGame,
-                boolean pending, boolean unavailable) {
+    void update(JSONObject capabilities, boolean connected, boolean pending, boolean unavailable) {
         JSONObject volume = capabilities == null ? null : capabilities.optJSONObject("volume");
         JSONObject screenshot = capabilities == null ? null : capabilities.optJSONObject("screenshot");
         JSONObject bar = capabilities == null ? null : capabilities.optJSONObject("gameBar");
@@ -140,9 +116,6 @@ final class ShortcutsPanel extends LinearLayout {
         enable(mute, hasVolume && !pending);
         enable(print, hasScreenshot && !pending);
         enable(record, hasRecording && !pending);
-        enable(music, connected && hasMusic);
-        enable(gaming, connected && hasGame);
-
         String notice = "";
         if (!connected) notice = "Conecte o Island no Windows pelo USB.";
         else if (pending) notice = "Enviando comando…";
@@ -224,12 +197,6 @@ final class ShortcutsPanel extends LinearLayout {
     private LayoutParams weighted(float weight, int margin) {
         LayoutParams params = new LayoutParams(0, LayoutParams.WRAP_CONTENT, weight);
         params.setMarginStart(dp(margin));
-        return params;
-    }
-
-    private LayoutParams wrapWithRightMargin(int margin) {
-        LayoutParams params = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        params.setMarginEnd(dp(margin));
         return params;
     }
 
