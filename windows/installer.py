@@ -199,7 +199,7 @@ def _read_license_text():
             pass
     return (
         "ISLAND PROPRIETARY LICENSE\n"
-        "Copyright (c) 2026 jgzinhoooo / Joás Rafael Ferreira da Silva\n"
+        "Copyright (c) 2026 Rafa Stuff Rooms\n"
         "All rights reserved.\n\n"
         "Official unmodified binaries may be downloaded and run for personal, non-commercial use."
     )
@@ -312,7 +312,7 @@ tk.Button(
 ).pack(side="left", padx=6)
 tk.Label(
     app,
-    text="Island Proprietary License • © 2026 jgzinhoooo / Joás Rafael Ferreira da Silva",
+    text="Island Proprietary License • © 2026 Rafa Stuff Rooms",
     fg="#747c90",
     bg="#11131a",
     font=("Segoe UI", 8),

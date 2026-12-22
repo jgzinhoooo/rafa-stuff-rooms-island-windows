@@ -1,5 +1,9 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.7.1
+- Padroniza os créditos e metadados dos executáveis com a marca Rafa Stuff Rooms.
+- Adiciona uma verificação automática de atribuição antes de gerar novas builds.
+
 ## v2.7.0
 - Nova central de utilidades do desktop: downloads, bandeja de arquivos, histórico opcional de textos, clima, Sol e Lua, qualidade do ar, calendário, hardware e Bluetooth.
 - Indicadores locais de câmera e microfone com nomes de aplicativos quando reportados pelo Windows.

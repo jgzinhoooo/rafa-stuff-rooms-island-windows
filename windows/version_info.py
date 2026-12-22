@@ -43,7 +43,7 @@ VSVersionInfo(
           StringStruct(u'FileDescription', u'{description}'),
           StringStruct(u'FileVersion', u'{ver_dot}'),
           StringStruct(u'InternalName', u'{internal}'),
-          StringStruct(u'LegalCopyright', u'Copyright (c) 2026 jgzinhoooo / Joás Rafael Ferreira da Silva. Island Proprietary License.'),
+          StringStruct(u'LegalCopyright', u'Copyright (c) 2026 Rafa Stuff Rooms'),
           StringStruct(u'OriginalFilename', u'{exe_name}'),
           StringStruct(u'ProductName', u'Rafa Stuff Rooms Island'),
           StringStruct(u'ProductVersion', u'{raw_ver}')

@@ -10,7 +10,7 @@ on:
   push:
     branches:
       - main
-      - feature/island-utility-center
+      - fix/brand-attribution
     tags:
       - "v*"
 
@@ -33,6 +33,7 @@ jobs:
           ISLAND_RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           if ($env:ISLAND_RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Tag inválida' }
+          if ([version]($env:ISLAND_RELEASE_TAG.Substring(1)) -lt [version]'2.7.1') { throw 'Versão anterior bloqueada para republicação' }
           git show-ref --verify --quiet "refs/tags/$env:ISLAND_RELEASE_TAG"
           if ($LASTEXITCODE -eq 0) {
             git checkout --detach "refs/tags/$env:ISLAND_RELEASE_TAG"
@@ -62,7 +63,7 @@ jobs:
           QT_QUICK_BACKEND: software
         run: |
           if (Test-Path windows/test_utilities.py) {
-            python -m unittest discover -s windows -p test_utilities.py
+            python -m unittest discover -s windows -p 'test_*.py'
             if ($LASTEXITCODE -ne 0) { throw 'Testes das utilidades falharam' }
           }
 
@@ -146,6 +147,7 @@ jobs:
             $explicitRelease = $true
           }
           $packageVersion = (Get-Content package/version.json -Raw | ConvertFrom-Json).version
+          if ([version]$packageVersion -lt [version]'2.7.1') { throw 'Versão anterior bloqueada para republicação' }
           if ($env:ISLAND_RELEASE_TAG -ne "v$packageVersion") { throw "Tag diferente da versão do pacote" }
           $commit = (git rev-parse HEAD).Trim()
           git show-ref --verify --quiet "refs/tags/$env:ISLAND_RELEASE_TAG"
