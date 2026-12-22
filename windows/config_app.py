@@ -288,6 +288,22 @@ class ConfigApp(tk.Tk):
         self._check(options, "Iniciar automaticamente com o Windows", self.startup).pack(anchor="w", padx=12, pady=3)
         self._check(options, "Modo Gaming (mostrar CPU, GPU, RAM e FPS ao abrir jogos)", self.gaming).pack(anchor="w", padx=12, pady=(3, 8))
 
+        utility = tk.LabelFrame(body, text=" Central de utilidades ", fg="#8ff0bb",
+                                bg="#11131a", font=("Segoe UI", 10, "bold"), bd=1, relief="groove")
+        utility.pack(fill="x", pady=(8, 8))
+        prefs = self.config_data.get("utilities", {})
+        self.weather_city = tk.StringVar(value=prefs.get("city", ""))
+        self.clipboard_history = tk.BooleanVar(value=prefs.get("clipboard_history", False))
+        self.privacy_indicators = tk.BooleanVar(value=prefs.get("privacy_indicators", True))
+        city_row = tk.Frame(utility, bg="#11131a")
+        city_row.pack(fill="x", padx=12, pady=6)
+        self._label(city_row, "Cidade (clima e qualidade do ar)").pack(side="left")
+        ttk.Entry(city_row, textvariable=self.weather_city, width=20).pack(side="left", padx=8, fill="x", expand=True)
+        self._check(utility, "Histórico de textos copiados (somente nesta sessão)", self.clipboard_history).pack(anchor="w", padx=12)
+        self._check(utility, "Indicadores de câmera e microfone (quando detectáveis)", self.privacy_indicators).pack(anchor="w", padx=12)
+        tk.Label(utility, text="O clima envia apenas a cidade selecionada ao Open-Meteo.\nNão copie senhas com o histórico de textos ativado.",
+                 fg="#a5adbc", bg="#11131a", justify="left", anchor="w", wraplength=460).pack(fill="x", padx=12, pady=6)
+
         updates = tk.LabelFrame(
             body,
             text=" Atualizações ",
@@ -328,6 +344,9 @@ class ConfigApp(tk.Tk):
         data["appearance"]["compact"] = self.compact.get()
         data["appearance"]["start_with_windows"] = self.startup.get()
         data.setdefault("gaming", {})["enabled"] = self.gaming.get()
+        data["utilities"] = {"city": self.weather_city.get().strip()[:120],
+                             "clipboard_history": self.clipboard_history.get(),
+                             "privacy_indicators": self.privacy_indicators.get()}
         data["updates"]["auto_update"] = self.auto_update.get()
         data["updates"]["force_update"] = self.force_update.get()
         save_config(data)
@@ -357,6 +376,9 @@ class ConfigApp(tk.Tk):
         self.compact.set(data["appearance"].get("compact", False))
         self.startup.set(data["appearance"].get("start_with_windows", False))
         self.gaming.set(data.get("gaming", {}).get("enabled", True))
+        self.weather_city.set(data["utilities"]["city"])
+        self.clipboard_history.set(data["utilities"]["clipboard_history"])
+        self.privacy_indicators.set(data["utilities"]["privacy_indicators"])
         self.auto_update.set(data["updates"].get("auto_update", True))
         self.force_update.set(data["updates"].get("force_update", False))
         self.status_label.config(text="✓ Padrões restaurados!")

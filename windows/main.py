@@ -32,7 +32,9 @@ from gaming_windows import GamingControls
 from phone import PhoneServer
 from phone_shortcuts import PhoneShortcuts
 from screenshot import DesktopScreenshot
-from telemetry import sample_gaming
+from telemetry import GpuSampler, sample_gaming
+from utility_controller import UtilityController
+from utility_data import DownloadSampler, HardwareSampler, downloads_folder, privacy_activity, weather_worker
 from config import (
     APP_DIR,
     CONFIG_PATH,
@@ -87,6 +89,9 @@ class Bridge(QObject):
     appsChanged = Signal("QVariantList")
     filesFound = Signal("QVariantList")
     updated = Signal("QVariantMap")
+    utilityUpdated = Signal("QVariantMap")
+    utilityWeather = Signal("QVariantMap")
+    utilityRequested = Signal()
     configChanged = Signal("QVariantMap")
     launcherTriggered = Signal(str)
     updateAvailable = Signal(str)
@@ -150,7 +155,7 @@ class Bridge(QObject):
         elif command == "open_player" and player:
             _focus_player_app(player)
         elif player and command in ("Next", "Previous", "PlayPause", "loop"):
-            asyncio.run(control(command, player))
+            threading.Thread(target=lambda: asyncio.run(control(command, player)), daemon=True).start()
 
     @Slot(float, str)
     def seek(self, seconds, player):
@@ -348,6 +353,10 @@ async def control(command, player, session=None):
         if session is None:
             session = (await Manager.request_async()).get_current_session()
         if session and session.source_app_user_model_id == player:
+            if command == "PlayPause":
+                playback = session.get_playback_info()
+                if not playback.controls.is_play_pause_toggle_enabled:
+                    command = "pause" if int(playback.playback_status) == 4 else "play"
             if command == "loop":
                 current = getattr(session.get_playback_info(), "auto_repeat_mode", None)
                 target = (
@@ -440,22 +449,18 @@ def _query_bluetooth_batteries():
     ps_script = (
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
         "$ErrorActionPreference = 'SilentlyContinue'\n"
-        "$seen = @{}; $res = @()\n"
+        "$res = @()\n"
         "$devs = Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like 'BTH*' }\n"
         "foreach ($d in $devs) {\n"
         "  $conn = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'\n"
         "  if (-not $conn -or $conn.Data -ne $true) { continue }\n"
         "  $bat = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'\n"
-        "  if ($bat -and $null -ne $bat.Data) {\n"
         "    $name = [string]$d.FriendlyName\n"
         "    if ([string]::IsNullOrWhiteSpace($name)) { continue }\n"
         "    $name = $name -replace '\\s+Hands-Free.*$', '' -replace '\\s+Stereo$', ''\n"
-        "    $key = $name.ToLowerInvariant()\n"
-        "    if ($seen.ContainsKey($key)) { continue }\n"
-        "    $seen[$key] = $true\n"
-        "    $pct = [Math]::Max(0, [Math]::Min(100, [int]$bat.Data))\n"
+        "    $pct = $null\n"
+        "    if ($bat -and $null -ne $bat.Data -and [int]$bat.Data -ge 0 -and [int]$bat.Data -le 100) { $pct = [int]$bat.Data }\n"
         "    $res += [PSCustomObject]@{ name = $name; battery = $pct; kind = 'bt' }\n"
-        "  }\n"
         "}\n"
         "if ($res.Count -eq 0) { '[]' } else { $res | ConvertTo-Json -Compress }\n"
     )
@@ -473,7 +478,14 @@ def _query_bluetooth_batteries():
         data = json.loads(out.stdout.strip() or "[]")
         if isinstance(data, dict):
             data = [data]
-        return [d for d in data if isinstance(d, dict) and d.get("name")]
+        devices = {}
+        for device in data:
+            if not isinstance(device, dict) or not device.get("name"):
+                continue
+            key = device["name"].casefold()
+            if key not in devices or device.get("battery") is not None:
+                devices[key] = device
+        return list(devices.values())
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return []
 
@@ -540,7 +552,8 @@ async def monitor(bridge, stopping):
         pc_pct = round(battery.percent) if battery else 100
         with bt_lock:
             current_bt = list(bt_devices)
-        devices = ([{"name": "Computador", "battery": pc_pct, "kind": "pc"}] if battery else []) + current_bt
+        devices = ([{"name": "Computador", "battery": pc_pct, "kind": "pc"}] if battery else []) + [
+            device for device in current_bt if device.get("battery") is not None]
         if not devices:
             devices = [{"name": "Computador", "battery": pc_pct, "kind": "pc"}]
         gaming_enabled = bool(load_config().get("gaming", {}).get("enabled", True))
@@ -548,9 +561,33 @@ async def monitor(bridge, stopping):
         bridge.updated.emit(dict(media=media,
                                  battery=pc_pct,
                                  devices=devices,
+                                 bluetoothDevices=current_bt,
                                  gaming=gaming_info,
                                  low=bool(battery and not battery.power_plugged and battery.percent <= 15)))
         await asyncio.sleep(1)
+
+
+def monitor_utilities(bridge, stopping):
+    import psutil
+    downloads = DownloadSampler()
+    hardware = HardwareSampler(GpuSampler())
+    while not stopping.is_set():
+        settings = load_config().get("utilities", {})
+        state = {}
+        try:
+            state["downloads"] = downloads.sample(downloads_folder())
+        except (OSError, ValueError):
+            state["downloads"] = {"available": False, "items": []}
+        try:
+            state["hardware"] = hardware.sample()
+        except (OSError, ValueError, psutil.Error):
+            state["hardware"] = {}
+        try:
+            state["privacy"] = privacy_activity() if settings.get("privacy_indicators", True) else {}
+        except (OSError, ValueError):
+            state["privacy"] = {}
+        bridge.utilityUpdated.emit(state)
+        stopping.wait(2)
 
 
 _SINGLETON_MUTEX = None
@@ -657,11 +694,13 @@ def main():
     shutil.copytree(HERE / "compat", ui / "compat")
     shutil.copyfile(HERE / "DiscordRing.qml", ui / "DiscordRing.qml")
     bridge = Bridge()
+    utilities = UtilityController(settings.get("utilities", {}))
     view = QQuickView()
     view.setColor(QColor("transparent"))
     view.setFlags(Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
     installed_version = get_installed_version()
     view.rootContext().setContextProperty("islandBridge", bridge)
+    view.rootContext().setContextProperty("islandUtilities", utilities)
     view.rootContext().setContextProperty("islandConfig", settings)
     view.rootContext().setContextProperty("islandVersion", installed_version)
     view.rootContext().setContextProperty("islandSmokeTest", smoke)
@@ -674,10 +713,16 @@ def main():
                     print(error.toString(), file=sys.stderr, flush=True)
                 return 1
             snapshot = json.loads(view.rootObject().property("phoneSnapshot"))
+            root = view.rootObject()
+            for page in range(1, 10):
+                root.setProperty("utilityPage", page)
+                app.processEvents()
+            root.setProperty("utilityPage", 0)
             return 0 if snapshot.get("protocol") == 1 and (ui / "phone.html").is_file() else 1
         finally:
             # Destroy the QML engine and its exposed bridge before QApplication.
             delete_qt(view)
+            delete_qt(utilities)
             delete_qt(bridge)
             app.shutdown()
     if not view.rootObject():
@@ -971,6 +1016,12 @@ def main():
     ver_action.setEnabled(False)
     menu.addSeparator()
     menu.addAction("Abrir Island Config", lambda: bridge.act("config", ""))
+    def show_utilities():
+        bridge.utilityRequested.emit()
+        if not desktop_hidden:
+            view.show()
+            place()
+    menu.addAction("Central de utilidades", show_utilities)
     menu.addAction("Configurar assistente", assistant_dialog.show_settings)
     menu.addAction("Logs de atualização", lambda: bridge.act("logs", ""))
 
@@ -1037,6 +1088,7 @@ def main():
             return
         last_config_mtime = mtime
         updated = load_config()
+        utilities.configure(updated.get("utilities", {}))
         settings.clear()
         settings.update(updated)
         view.rootContext().setContextProperty("islandConfig", settings)
@@ -1076,6 +1128,9 @@ def main():
     elif os.name == "nt":
         threading.Thread(target=lambda: asyncio.run(monitor(bridge, stopping)),
                          daemon=True).start()
+        threading.Thread(target=monitor_utilities, args=(bridge, stopping), daemon=True).start()
+        threading.Thread(target=weather_worker, args=(bridge.utilityWeather.emit, stopping,
+                         lambda: load_config().get("utilities", {})), daemon=True).start()
     result = app.exec()
     stopping.set()
     if phone is not None:

@@ -4,6 +4,20 @@ Versão dedicada **exclusivamente para Windows 10 e Windows 11** da ilha para de
 
 > Este repositório é o porte focado somente em Windows (derivado de `jgzinhoooo/rafa-stuff-rooms-island`, sem os arquivos de Linux).
 
+## Central de utilidades
+
+Abra o botão de quatro quadrados na Island ou **Central de utilidades** no ícone da bandeja do Windows. As nove páginas são navegáveis por botões ou pelas abas:
+
+- **Downloads:** acompanha arquivos parciais de navegadores na pasta Downloads do Windows, com tamanho gravado, velocidade estimada e gráfico. Não presume a porcentagem nem o tempo restante quando o navegador não fornece o tamanho total.
+- **Bandeja:** arraste ou escolha arquivos e pastas; copie a seleção para a área de transferência ou abra a pasta de origem. Guarda somente referências da sessão e nunca deleta o arquivo original.
+- **Copiados:** histórico opcional de até 20 textos, somente na memória desta sessão; desativado de fábrica. Ative em Island Config e evite copiar credenciais enquanto estiver ativo. Não compartilha o histórico com o painel Android.
+- **Clima, Sol e Lua, Ar:** configure a cidade no Island Config. A previsão e os indicadores de qualidade do ar vêm do [Open-Meteo](https://open-meteo.com/) e [CAMS](https://atmosphere.copernicus.eu/), a cada 15 minutos quando configurados. A fase lunar é uma estimativa astronômica. Não usa GPS ou geolocalização por IP.
+- **Calendário:** navegue entre os meses ou volte à data atual.
+- **Hardware:** CPU, motor 3D da GPU, RAM, volume do usuário e taxas de rede, mesmo fora de jogos.
+- **Bluetooth:** dispositivos conectados reportados pelo Windows, com nível de bateria apenas quando fornecido pelo driver.
+
+Os indicadores de câmera e microfone consultam a atividade reportada pelo Windows para o usuário atual, sem capturar áudio ou vídeo. Podem não detectar todos os aplicativos. É possível desativá-los no Island Config. As novas páginas são exclusivas do desktop nesta etapa.
+
 ## Instalação (Windows 10 e 11)
 
 Para instalar, extraia o projeto e abra **Island-Installer.cmd**. O **Island Installer** cria o ambiente Python, instala as dependências e cria atalhos no menu Iniciar.
