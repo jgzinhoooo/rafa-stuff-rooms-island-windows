@@ -1,5 +1,12 @@
 # Changelog — Rafa Stuff Rooms Island (Windows)
 
+## v2.7.0
+- Nova central de utilidades do desktop: downloads, bandeja de arquivos, histórico opcional de textos, clima, Sol e Lua, qualidade do ar, calendário, hardware e Bluetooth.
+- Indicadores locais de câmera e microfone com nomes de aplicativos quando reportados pelo Windows.
+- Player multimídia respeita as capacidades da sessão de mídia; ajustes na abertura da interface.
+- Configuração de cidade e privacidade pelo Island Config. O Android permanece compatível, sem alterações de protocolo.
+- Downloads e fase lunar são estimativas; dados de hardware e privacidade dependem do suporte do sistema.
+
 ## Android v1.7.1
 - O menu abre em Atalhos, com a navegação lateral, Favoritos, busca e atalhos em grade.
 

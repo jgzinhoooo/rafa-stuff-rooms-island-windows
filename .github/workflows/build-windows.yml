@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Tag existente para publicar
+        description: Tag da versão para publicar (ex. v2.7.0; cria se necessário)
         type: string
         required: false
   push:
@@ -23,7 +23,23 @@ jobs:
       - name: Baixar projeto
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Selecionar versão solicitada
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+        shell: pwsh
+        env:
+          ISLAND_RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          if ($env:ISLAND_RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'Tag inválida' }
+          git show-ref --verify --quiet "refs/tags/$env:ISLAND_RELEASE_TAG"
+          if ($LASTEXITCODE -eq 0) {
+            git checkout --detach "refs/tags/$env:ISLAND_RELEASE_TAG"
+            if ($LASTEXITCODE -ne 0) { throw 'Falha ao selecionar tag' }
+          } elseif ($env:GITHUB_REF -ne 'refs/heads/main') {
+            throw 'Novas releases devem ser publicadas a partir de main'
+          }
+          exit 0
 
       - name: Configurar Python
         uses: actions/setup-python@v5
@@ -36,6 +52,18 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r windows/requirements.txt
           python -m pip install pyinstaller
+
+      - name: Testar utilidades antes de compilar
+        if: github.event_name != 'workflow_dispatch' || inputs.release_tag == '' || github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: |
+          if (Test-Path windows/test_utilities.py) {
+            python -m unittest discover -s windows -p test_utilities.py
+            if ($LASTEXITCODE -ne 0) { throw 'Testes das utilidades falharam' }
+          }
 
       - name: Compilar aplicativos
         shell: pwsh
@@ -76,31 +104,54 @@ jobs:
           Copy-Item "THIRD_PARTY_NOTICES.md" package/
           Compress-Archive -Path package/* -DestinationPath "Island-Windows.zip"
 
-      - name: Publicar artefatos
-        uses: actions/upload-artifact@v4
-        with:
-          name: Island-Windows
-          path: |
-            dist/Island.exe
-            dist/Island Installer.exe
-            dist/Island Config.exe
-            Island-Windows.zip
-
-      - name: Verificar e publicar release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+      - name: Verificar pacote compilado
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
           QT_QUICK_BACKEND: software
-          ISLAND_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          $packageVersion = (Get-Content package/version.json -Raw | ConvertFrom-Json).version
-          if ($env:ISLAND_RELEASE_TAG -ne "v$packageVersion") { throw "Tag diferente da versão do pacote" }
-          if (-not (Test-Path package/island/phone.html)) { throw "Painel do celular ausente" }
+          foreach ($file in @('Island.exe', 'Island Config.exe', 'Island Installer.exe', 'island/phone.html', 'version.json')) {
+            if (-not (Test-Path "package/$file")) { throw "Arquivo do pacote ausente: $file" }
+          }
+          if ((Test-Path "island/UtilityDeck.qml") -and -not (Test-Path "package/island/UtilityDeck.qml")) { throw "Central de utilidades ausente" }
           $smoke = Start-Process -FilePath package/Island.exe -ArgumentList '--smoke' -Wait -PassThru
           if ($smoke.ExitCode -ne 0) { throw "Smoke test do executável falhou: $($smoke.ExitCode)" }
           $hash = (Get-FileHash Island-Windows.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Island-Windows.zip" | Set-Content Island-Windows.zip.sha256 -Encoding ascii
           Copy-Item 'dist/Island Installer.exe' Island.Installer.exe
-          gh release create $env:ISLAND_RELEASE_TAG Island-Windows.zip Island-Windows.zip.sha256 Island.Installer.exe --verify-tag --title $env:ISLAND_RELEASE_TAG --generate-notes
+
+      - name: Publicar artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: Island-Windows
+          path: |
+            Island-Windows.zip
+            Island-Windows.zip.sha256
+            Island.Installer.exe
+          if-no-files-found: error
+
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '') || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release Island v'))
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISLAND_RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          ISLAND_RELEASE_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $explicitRelease = $false
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF -eq 'refs/heads/main') {
+            $title = ($env:ISLAND_RELEASE_MESSAGE -split '\r?\n', 2)[0]
+            if ($title -notmatch '^Release Island (v\d+\.\d+\.\d+)$') { throw 'Título de release inválido' }
+            $env:ISLAND_RELEASE_TAG = $Matches[1]
+            $explicitRelease = $true
+          }
+          $packageVersion = (Get-Content package/version.json -Raw | ConvertFrom-Json).version
+          if ($env:ISLAND_RELEASE_TAG -ne "v$packageVersion") { throw "Tag diferente da versão do pacote" }
+          $commit = (git rev-parse HEAD).Trim()
+          git show-ref --verify --quiet "refs/tags/$env:ISLAND_RELEASE_TAG"
+          if ($LASTEXITCODE -eq 0) {
+            gh release create $env:ISLAND_RELEASE_TAG Island-Windows.zip Island-Windows.zip.sha256 Island.Installer.exe --verify-tag --title $env:ISLAND_RELEASE_TAG --generate-notes
+          } else {
+            if ($env:GITHUB_REF -ne 'refs/heads/main' -or ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -and -not $explicitRelease)) { throw 'Publicação sem tag não autorizada neste evento' }
+            gh release create $env:ISLAND_RELEASE_TAG Island-Windows.zip Island-Windows.zip.sha256 Island.Installer.exe --target $commit --title $env:ISLAND_RELEASE_TAG --generate-notes
+          }
           exit $LASTEXITCODE
