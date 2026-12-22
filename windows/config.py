@@ -18,6 +18,7 @@ DEFAULT_CONFIG = {
     "updates": {"auto_update": True, "force_update": False},
     "privacy": {"share_diagnostics": False},
     "gaming": {"enabled": True},
+    "utilities": {"city": "", "clipboard_history": False, "privacy_indicators": True},
     "pinned_team": "",
     "devtools": False
 }

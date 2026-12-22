@@ -98,19 +98,19 @@ class GpuSampler:
             except OSError:
                 self._ready = False
 
-    def sample(self):
+    def sample(self, unavailable=0):
         if not self._ready:
-            return 0
+            return unavailable
         try:
             if self._pdh.PdhCollectQueryData(self._query) != 0:
-                return 0
+                return unavailable
             buf_size = wintypes.DWORD(0)
             item_count = wintypes.DWORD(0)
             self._pdh.PdhGetFormattedCounterArrayW(
                 self._counter, 0x00000200, ctypes.byref(buf_size), ctypes.byref(item_count), None
             )
             if buf_size.value <= 0:
-                return 0
+                return unavailable
             buf = (ctypes.c_byte * buf_size.value)()
             rc = self._pdh.PdhGetFormattedCounterArrayW(
                 self._counter,
@@ -120,16 +120,16 @@ class GpuSampler:
                 ctypes.cast(buf, ctypes.POINTER(_PdhFmtCounterItemW)),
             )
             if rc != 0:
-                return 0
+                return unavailable
             items = ctypes.cast(buf, ctypes.POINTER(_PdhFmtCounterItemW))
-            total = sum(
-                items[i].FmtValue.doubleValue
-                for i in range(item_count.value)
-                if items[i].FmtValue.CStatus == 0
-            )
+            values = [items[i].FmtValue.doubleValue for i in range(item_count.value)
+                      if items[i].FmtValue.CStatus in (0, 1)]
+            if not values:
+                return unavailable
+            total = sum(values)
             return max(0, min(100, round(total)))
         except (OSError, ValueError):
-            return 0
+            return unavailable
 
 
 class _UnsignedRatio(ctypes.Structure):

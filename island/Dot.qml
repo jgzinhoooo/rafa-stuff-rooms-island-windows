@@ -10,6 +10,12 @@ import "PhoneFootball.js" as PhoneFootball
 Item {
  id:r
  property var s: ({media:{}})
+  property int utilityPage: 0
+  property var utilityState: ({})
+  property var utilityWeatherState: ({})
+  readonly property bool utilityActive: utilityPage > 0 && !launcherMode && !musicIntro &&
+      !updatingActive && !ringing && !stormMessage && !spotlight
+  readonly property var privacyApps: utilityState.privacy || ({})
  property var phoneMatchDetails: ({})
  property real phoneIdleSeconds:-1
  readonly property string phoneSnapshot: JSON.stringify({
@@ -49,6 +55,17 @@ Item {
  readonly property bool liveMedia:media && (!(s.media.length>0) || !Number.isSafeInteger(Math.round(s.media.length*1000000)) ||
     (s.media.position>=0 && s.media.position>s.media.length+2))
  function stamp(value){let sec=Math.max(0,Math.floor(value||0));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")}
+  function playerName(service) {
+    const id=String(service||"")
+    const lower=id.toLowerCase()
+    if(lower.includes("spotify"))return "Spotify"
+    if(lower.includes("firefox"))return "Firefox"
+    if(lower.includes("msedge"))return "Edge"
+    if(lower.includes("chrome"))return "Chrome"
+    if(lower.includes("youtube"))return "YouTube"
+    if(lower.includes("vlc"))return "VLC"
+    return id.split(/[\\/]/).pop().split("!")[0].replace(/\.exe$/i,"").slice(0,32)
+  }
  Timer{interval:250;running:r.media&&!r.liveMedia&&r.s.media.playing===true&&r.s.media.position>=0;repeat:true;onTriggered:r.playhead=Math.min(r.s.media.length,r.playhead+0.25)}
  property bool ready:false
  property bool open:false
@@ -473,13 +490,13 @@ Item {
  Timer { interval:1000; running:r.matches.length>0 || !!r.upcomingFinal; repeat:true; triggeredOnStart:true; onTriggered:r.footballNow=Date.now() }
  readonly property string matchClock: Scores.clockLabel(match,footballNow)
  property int privacyPreview:0
- readonly property bool micIndicator:!!s.microphone || privacyPreview===1 || privacyPreview===3
- readonly property bool cameraIndicator:!!s.camera || privacyPreview>=2
+  readonly property bool micIndicator:!!s.microphone || !!(privacyApps.microphone || []).length || privacyPreview===1 || privacyPreview===3
+  readonly property bool cameraIndicator:!!s.camera || !!(privacyApps.camera || []).length || privacyPreview>=2
  property string lastCompactText:""
  property string fadingText:""
  property real privacyOpacity:1
  readonly property int privacyBits:(micIndicator?1:0)+(cameraIndicator?2:0)
- onPrivacyBitsChanged:if(privacyBits && !open){if(closePhase)interruptClose();privacyEntry.restart()}
+  onPrivacyBitsChanged:if(privacyBits && !open){if(closePhase)interruptClose();privacyEntry.restart();privacyTimer.restart()}
  NumberAnimation {id:privacyEntry;target:r;property:"privacyOpacity";from:0.12;to:1;duration:260;easing.type:Easing.OutSine}
  onSummaryChanged:{
     if(summary){lastCompactText=summary;if(!open && fadingText && closePhase)interruptClose();fadingText=""}
@@ -487,7 +504,12 @@ Item {
         heldWidth=width;fadingText=lastCompactText;lastCompactText="";collapse(true)
     }
  }
- readonly property string privacyLabel:micIndicator && cameraIndicator?"Mic e câmera em uso":micIndicator?"Microfone em uso":cameraIndicator?"Câmera em uso":""
+  readonly property string privacyLabel: {
+    if (micIndicator && cameraIndicator) return "Microfone e câmera em uso"
+    if (micIndicator) return (privacyApps.microphone || []).length ? privacyApps.microphone[0] + " · microfone" : "Microfone em uso"
+    if (cameraIndicator) return (privacyApps.camera || []).length ? privacyApps.camera[0] + " · câmera" : "Câmera em uso"
+    return ""
+  }
  readonly property bool privacyOnly:!!privacyLabel && !stormMessage && (privacyPreview>0 || (!notice && !spotlight && !ringing &&
      (privacyTimer.running || (!match && !s.call && !s.screen && !s.low && !s.media.playing))))
  Timer {id:privacySequence;interval:3200;repeat:true;onTriggered:{
@@ -620,6 +642,7 @@ Item {
   }
  }
  function openLauncher(initialText) {
+  r.utilityPage = 0
   if (closePhase) interruptClose()
   dismiss.stop()
   r.musicIntro = false
@@ -745,17 +768,17 @@ Item {
  Behavior on spread { NumberAnimation { duration: r.open ? (r.fastReveal ? 180 : 320) : 240; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  Behavior on unfold { NumberAnimation { duration: r.open ? (r.fastReveal ? 180 : 340) : 220; easing.type: r.open ? (r.fastReveal ? Easing.OutCubic : Easing.OutQuint) : Easing.InOutCubic } }
  property real heldWidth:152
- property real baseWidth: closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:privacyOnly ? (cameraIndicator && micIndicator?190:152) : r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
+  property real baseWidth: closePhase>=2?20:privacyOnly?286:r.dotOnly?20:miniFinal?(finalSeconds>=3600?100:82):miniWeather?96:fadingText?heldWidth:r.showGamingPill ? 268 : summary ? (privacyLabel?280:246) : 20
  Behavior on baseWidth { NumberAnimation { duration: 240; easing.type: Easing.OutQuint } }
  width: Math.round(baseWidth+(392-baseWidth)*spread)
- height:7+Math.round((closePhase>=2?20:r.dotOnly?20:miniFinal?(finalSeconds>=3600?27:27):miniWeather?32:privacyOnly?28:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.launcherMode&&!r.stormMessage?launcherPane.implicitHeight:r.musicIntro&&!r.stormMessage?104:r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
+  height:7+Math.round((closePhase>=2?20:privacyOnly?30:r.dotOnly?20:miniFinal?(finalSeconds>=3600?27:27):miniWeather?32:r.showGamingPill?34:summary?38:20)*(1-unfold)+((r.utilityActive?utilityDeck.implicitHeight:r.launcherMode&&!r.stormMessage?launcherPane.implicitHeight:r.musicIntro&&!r.stormMessage?104:r.updatingActive?updatingPane.implicitHeight:ringing?incoming.implicitHeight:inmet?bulletin.implicitHeight:controlsHeader?pane.implicitHeight+30:pregame&&!stormMessage?112:spotlight?.weather&&!stormMessage?74:(spotlight?.review||spotlight?.thermal||spotlight?.goal||spotlight?.substitution||spotlight?.booking)&&!stormMessage?127:celebrating&&!stormMessage?victory.implicitHeight:drawn&&!stormMessage?draw.implicitHeight:pane.implicitHeight)+28)*unfold)
  Behavior on height { enabled: r.open && !r.closePhase; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
  Component.onCompleted: reveal()
  function reveal(){if(closePhase)interruptClose();open=true;dismiss.restart()}
  function toast(t){notice=t;clear.restart();reveal()}
  Timer{id:clear;interval:5000;onTriggered:r.notice=""}
  Timer{interval:1000;running:r.s.call===true;repeat:true;onTriggered:r.now=Date.now()}
- Timer{id:dismiss;interval:5000;onTriggered:if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive)r.collapse()}
+  Timer{id:dismiss;interval:5000;onTriggered:if(!over.hovered&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive&&!(r.utilityActive&&r.utilityPage===2))r.collapse()}
  property var heatState: ({})
  function checkHeat(v){
     const now=Date.now()
@@ -782,6 +805,14 @@ Item {
  }
  Connections{
   target:islandBridge
+   function onUtilityUpdated(data){r.utilityState=data||({})}
+   function onUtilityWeather(data){r.utilityWeatherState=data||({})}
+   function onUtilityRequested(){
+    if(r.closePhase)r.interruptClose()
+    if(r.launcherMode)r.closeLauncher(false)
+    r.musicIntro=false;musicIntroTimer.stop()
+    r.utilityPage=1;r.open=true;dismiss.restart()
+   }
   function onFocused(game){r.open=!game && (!!r.stormMessage || !!r.spotlight);dismiss.stop()}
   function onStorm(message){
     if(message.startsWith("hourly-weather:")){
@@ -819,7 +850,7 @@ Item {
     const side=(id,name,goals)=>({id:id,name:name,goals:goals,logo:Qt.resolvedUrl("crests/"+id+".png").toString()})
     const quarters={id:"preview-quarter",demo:true,stage:"QUARTAS DE FINAL",nextStage:"SEMIFINAL",leg:"Volta",home:side("83","Barcelona","1"),away:side("86","Real Madrid","1"),cup:"Champions League",clock:"89′"}
     const shootout=Object.assign({},quarters,{final:true,qualified:"83",opponent:"Atlético de Madrid",opponentLogo:side("1068","","").logo,otherTie:[side("1068","Atlético de Madrid","2"),side("244","Real Betis","1")],home:Object.assign({},quarters.home,{pen:4}),away:Object.assign({},quarters.away,{pen:3})})
-    const final={id:"preview-final",demo:true,final:true,stage:"FINAL",qualified:"83",home:side("83","Barcelona","2"),away:side("1068","Atlético de Madrid","1"),cup:"Champions League"}
+    const finalDemo={id:"preview-final",demo:true,final:true,stage:"FINAL",qualified:"83",home:side("83","Barcelona","2"),away:side("1068","Atlético de Madrid","1"),cup:"Champions League"}
     const goalDemo=Object.assign({},quarters,{goal:{club:"Barcelona",logo:quarters.home.logo,minute:"89′",penalty:true,player:"Robert Lewandowski",athlete:"125824"}})
     const cardDemo=Object.assign({},quarters,{booking:{kind:"second",minute:"78′",player:"Robert Lewandowski",athlete:"125824",club:"Barcelona",logo:quarters.home.logo}})
     const singleCard=(kind,minute)=>Object.assign({},cardDemo,{
@@ -828,7 +859,7 @@ Item {
     const subDemo=(incoming,minute)=>Object.assign({},quarters,{substitution:Object.assign({},cardDemo.booking,{incoming,minute})})
     const drawDemo=Object.assign({},quarters,{id:"preview-draw",final:true,table:true,home:side("83","Barcelona","1"),away:side("86","Real Madrid","1")})
     const pregameDemo=Object.assign({},quarters,{id:"preview-pregame",pregame:true,date:new Date(Date.now()+900000).toISOString()})
-    r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,final]);if(!r.spotlight)r.nextMoment()
+    r.queue=r.queue.concat([pregameDemo,subDemo(true,"58′"),subDemo(false,"85′"),singleCard("yellow","32′"),singleCard("red","65′"),cardDemo,goalDemo,quarters,shootout,drawDemo,finalDemo]);if(!r.spotlight)r.nextMoment()
   }
   function onConfigChanged(c){
    const prevPinned = r.pinnedTeam
@@ -870,7 +901,7 @@ Item {
    const trackChanged = v.media.playing && (!r.s.media.playing || v.media.title!==r.s.media.title)
    if(trackChanged)r.manualTools=(r.focusMode==="dot")
    if(v.media && v.media.title!==r.s.media.title){r.miniShowArtist=false;r.miniMediaX=0;r.miniMediaY=0;r.miniMediaOpacity=1}
-   if (!r.spotlight && (r.focusMode!=="dot") && trackChanged) r.startMusicIntro()
+    if (!r.spotlight && !(r.utilityActive && r.open) && (r.focusMode!=="dot") && trackChanged) r.startMusicIntro()
    else if (!r.spotlight && ((v.low&&!r.s.low) || (v.screen&&!r.s.screen))) r.reveal()
    if(!seekTrackWrap.dragging)r.playhead=Math.max(0,v.media.position||0)
    r.s=v;r.ready=true
@@ -950,6 +981,12 @@ Item {
   property bool primary: false
   Layout.fillWidth:true
   implicitHeight:38
+   enabled: {
+    const controls = r.s.media.phoneControls
+    const key = ({Next:"next",Previous:"previous",PlayPause:"playPause",loop:"repeat"})[command]
+    return !controls || !key || !!controls[key]
+   }
+   opacity:enabled?1:0.4
   hoverEnabled:true
   Accessible.name:label
   IslandTip { visible: t.hovered; text: t.label }
@@ -988,7 +1025,7 @@ Item {
    GradientStop{id:rightStop;position:1;color:r.closePhase>=2?"black":r.baseRight;Behavior on color{ColorAnimation{duration:240}}}
   }
   border.width:r.open?1:0;border.color:Qt.rgba(r.accent.r,r.accent.g,r.accent.b,.32)
-  HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=(r.focusMode==="jogos"&&r.gamingActive)?true:!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.launcherMode&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive){dismiss.stop();r.collapse()}}}
+   HoverHandler{id:over;onHoveredChanged:{if(hovered){if(r.closePhase)r.interruptClose();if(r.musicIntro){r.musicIntro=false;musicIntroTimer.stop();r.manualTools=false}else if(!r.open)r.manualTools=(r.focusMode==="jogos"&&r.gamingActive)?true:!r.media;r.open=true;dismiss.stop()}else if(r.controlsHeader && r.spotlight?.pregame){moment.restart()}else if(r.open&&!r.launcherMode&&!r.ringing&&!r.stormMessage&&!r.spotlight&&!r.updatingActive&&!(r.utilityActive&&r.utilityPage===2)){dismiss.stop();r.collapse()}}}
   TapHandler {enabled:!r.open;onTapped:r.open=true;onLongPressed:r.open=true}
   Rectangle {
    anchors.centerIn:parent;width:20;height:20;radius:10
@@ -1057,7 +1094,7 @@ Item {
    }
   }
   RowLayout{
-   visible:!r.dotOnly && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
+    visible:(!r.dotOnly || r.privacyOnly) && !r.miniFinal && !r.miniWeather && !r.open && !r.showGamingPill && (!!r.summary||!!r.fadingText);opacity:r.privacyOpacity;anchors.fill:parent;anchors.leftMargin:12;anchors.rightMargin:12
    K.Icon {visible:r.micIndicator;source:"audio-input-microphone-symbolic";isMask:true;color:"#65e69e";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Microfone em uso"}
    K.Icon {visible:r.cameraIndicator;source:"camera-web-symbolic";isMask:true;color:"#62e5d1";Layout.preferredWidth:15;Layout.preferredHeight:15;Accessible.name:"Câmera em uso"}
    RoundedArt {visible:!r.privacyOnly&&r.media&&!r.match&&!!source;width:24;height:24;Layout.preferredWidth:24;Layout.preferredHeight:24;radius:6;source:r.s.media.art||"";sourceSize:Qt.size(96,96)}
@@ -1498,8 +1535,21 @@ Item {
     }
    }
   }
-  ColumnLayout{
-   id:pane;visible:!r.launcherMode&&!r.musicIntro&&!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open&&!r.musicIntro&&!r.launcherMode;opacity:(r.musicIntro||r.launcherMode)?0:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
+   UtilityDeck {
+    id:utilityDeck
+    x:(parent.width-width)/2; y:14+8*(1-r.unfold); width:364
+    visible:r.utilityActive && r.unfold>0.32; enabled:r.open && r.utilityActive
+    opacity:Math.max(0,(r.unfold-0.32)/0.68)
+    page:r.utilityPage || 1
+    readings:r.utilityState; weather:r.utilityWeatherState
+    devices:r.s.bluetoothDevices || []
+    controller:islandUtilities
+    onNavigate:function(page){r.utilityPage=page;dismiss.stop()}
+    onCloseRequested:{r.utilityPage=0;if(!over.hovered)dismiss.restart()}
+    onSettingsRequested:{islandBridge.act("config","")}
+   }
+   ColumnLayout{
+    id:pane;visible:!r.utilityActive&&!r.launcherMode&&!r.musicIntro&&!r.updatingActive&&(!r.pregame||r.pregameControls||!!r.stormMessage)&&!r.ringing&&!r.inmet&&!r.betweenCards&&opacity>0&&(!(r.celebrating||r.drawn||r.spotlight?.review||r.spotlight?.weather||r.spotlight?.thermal||r.spotlight?.goal||r.spotlight?.substitution||r.spotlight?.booking)||!!r.stormMessage);enabled:r.open&&!r.utilityActive&&!r.musicIntro&&!r.launcherMode;opacity:(r.musicIntro||r.launcherMode)?0:Math.max(0,(r.unfold-0.32)/0.68);x:(parent.width-width)/2;y:14+(r.controlsHeader?30:0)+8*(1-r.unfold);width:364;spacing:9
    ColumnLayout{
     visible:!!r.stormMessage;Layout.fillWidth:true;spacing:6
     Note{text:r.stormMessage.startsWith("IDAP • ")?"DEFESA CIVIL":"ALERTA DE TEMPO";color:"#ff8b82";font.bold:true;font.letterSpacing:1.2}
@@ -1517,7 +1567,7 @@ Item {
      Note{anchors.centerIn:parent;text:Math.round(r.displayedCharge)+"";font.bold:true}
     }
     ColumnLayout{Layout.fillWidth:true;spacing:2
-     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?"MÍDIA":r.gamingActive?"MODO GAMING":(r.activeDevice?.kind==="bt"?"BLUETOOTH":"ABACATÃO"))+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
+     Note{Layout.fillWidth:true;color:r.accent;font.pixelSize:11;text:(r.s.call?"DISCORD":r.playerView?("MÍDIA"+(r.s.media.service?" · "+r.playerName(r.s.media.service):"")):r.gamingActive?"MODO GAMING":(r.activeDevice?.kind==="bt"?"BLUETOOTH":"ABACATÃO"))+(typeof islandVersion==="string"&&islandVersion?"  ·  v"+islandVersion:"");font.letterSpacing:1.3}
      Item {
       Layout.fillWidth: true
       implicitHeight: headerTitle.implicitHeight
@@ -1534,6 +1584,16 @@ Item {
      }
     }
     GhostButton {
+      visible:!r.spotlight&&!r.stormMessage
+      Accessible.name: "Central de utilidades"
+      contentItem: Item {
+       Grid { anchors.centerIn:parent; columns:2; spacing:3
+        Repeater { model:4; Rectangle { width:6;height:6;radius:2;color:r.accent } }
+       }
+      }
+      onClicked: {r.utilityPage=1;dismiss.stop()}
+     }
+     GhostButton {
      Accessible.name: "Abrir lançador de apps"
      contentItem: Text {
       text: "⌘"
@@ -1713,7 +1773,7 @@ Item {
       }
      }
     }
-    MouseArea{anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:islandBridge.act("open_player",r.s.media.service||"")}
+    TapHandler{onTapped:islandBridge.act("open_player",r.s.media.service||"")}
    }
    Note {visible:r.playerView && r.liveMedia;text:"●  AO VIVO";color:"#ff8787";font.bold:true;font.pixelSize:11}
    RowLayout{
@@ -1751,6 +1811,7 @@ Item {
      MouseArea {
       id: seekMouse
       anchors.fill: parent
+      enabled: !r.s.media.phoneControls || !!r.s.media.phoneControls.seek
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       function updateFromX(mx) {
